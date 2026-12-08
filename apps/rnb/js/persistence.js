@@ -68,15 +68,15 @@ function resetInMemoryState() {
   keyBinds = {};
   actionBinds = {};
   Object.assign(progCfg, { feedback: 'reveal', coordAxes: [], magnitudeCap: 2,
-    pitchLoudness: false });
+    pitchLoudness: false, streams: null, glyphRel: 'map', singleAxis: false, nestWidth: 1, nestFrames: false, nestOrder: 1, nestMove: 'seen' });
   state.glyphMap = null;
   Object.assign(tune, TUNE_DEFAULTS);
   Object.assign(freeCfg, {
     n:2, streams:{ position:'relational' }, dim:3, rotation:false, spin:60,
     coordAxes:[], magnitudeCap:2, pitchLoudness:false, toneCount:TONE_DEFAULT,
     frame:'cube', interval:2500, blockLength:20, feedback:'reveal',
-    lureRate:0.20, meta:false, gate:0, retro:0, varN:0,
-    varPriority:true, fixedGlyphMap:false, glyphRel:'map',
+    lureRate:0.20, meta:false, gate:0, retro:0, varN:0, nest:0, nestWidth:1, nestFrames:false, nestMove:'seen', openSpace:false, everyAxis:true, metaPairs:false,
+    varPriority:true, fixedGlyphMap:false, glyphRel:'map', singleAxis:false,
   });
 }
 
@@ -123,6 +123,19 @@ function loadProgress() {
        can never silently reinterpret an old array against a different grid. */
     if (Array.isArray(p.stair) && p.stair.length === STAIR.steps) stairLog = p.stair.slice();
     if (legacyTarget) stairRetarget(LEGACY_P_TARGET, tune.targetAccuracy);
+    /*
+     * The old default, 0.40, was chosen on the belief that chance on the position
+     * stream was 2/3; it is about 1/3, so 0.40 meant about 60% right rather than
+     * 80%. A record still sitting on that default (and not marked as moved) is
+     * moved to the new one, its posterior translated rather than relabelled. A
+     * target anybody set by hand to something else is left alone.
+     */
+    const oldDefault = t => t && !t.targetV2 && Math.abs((t.targetAccuracy ?? -1) - 0.40) < 1e-9;
+    if (!legacyTarget && oldDefault(p.tune)) {
+      tune.targetAccuracy = TUNE_DEFAULTS.targetAccuracy;
+      stairRetarget(0.40, tune.targetAccuracy);
+    }
+    tune.targetV2 = true;
     if (p.tiers) Object.entries(p.tiers).forEach(([k, v]) => {
       tiers[k] = { prog: v.prog,
         stair: Array.isArray(v.stair) && v.stair.length === STAIR.steps ? v.stair.slice() : null,
@@ -141,7 +154,17 @@ function loadProgress() {
         stairRetarget(LEGACY_P_TARGET, tiers[k].tune.targetAccuracy);
         tiers[k].stair = stairLog;
         stairLog = held;
+      } else if (oldDefault(v.tune)) {
+        tiers[k].tune.targetAccuracy = TUNE_DEFAULTS.targetAccuracy;
+        if (tiers[k].stair) {
+          const held = stairLog;
+          stairLog = tiers[k].stair;
+          stairRetarget(0.40, tiers[k].tune.targetAccuracy);
+          tiers[k].stair = stairLog;
+          stairLog = held;
+        }
       }
+      tiers[k].tune.targetV2 = true;
     });
     if (p.rcTier) rcTier = p.rcTier;
     /* A fixed symbol map is only fixed if it outlives the session that made it. */
@@ -150,12 +173,21 @@ function loadProgress() {
                      cfg.cellVis = p.display.cellVis || cfg.cellVis;
                      cfg.cellFill = p.display.cellFill || cfg.cellFill;
                      cfg.slotReadout = p.display.slotReadout || cfg.slotReadout;
+                     cfg.componentLines = !!p.display.componentLines;
                      cfg.layout = p.display.layout || cfg.layout;
                      cfg.spinPath = p.display.spinPath || cfg.spinPath;
                      cfg.voiceSet = p.display.voiceSet || cfg.voiceSet;
                      cfg.letterVoice = p.display.letterVoice || cfg.letterVoice;
                      cfg.cubeScale = p.display.cubeScale || cfg.cubeScale;
                      if (p.display.dailyGoal != null) cfg.dailyGoal = p.display.dailyGoal;
+                     cfg.hideTimer = !!p.display.hideTimer;
+                     cfg.hideAccuracy = !!p.display.hideAccuracy;
+                     /* hideDock was the keyboard-only checkbox before it became a choice. */
+                     cfg.controls = ['full', 'compact', 'none'].includes(p.display.controls)
+                       ? p.display.controls : (p.display.hideDock ? 'none' : 'full');
+                     cfg.hideHud = !!p.display.hideHud;
+                     cfg.depthView = ['flat', 'perspective', 'strong'].includes(p.display.depthView)
+                       ? p.display.depthView : 'perspective';
                      cfg.buzzer = !!p.display.buzzer;
                      if (p.display.haptics != null)
                        cfg.haptics = !!p.display.haptics;
@@ -259,12 +291,12 @@ function saveProgress() {
   progress.actionBinds = actionBinds;
   progress.progCfg = progCfg;
   progress.display = { gizmo: cfg.gizmo, cellVis: cfg.cellVis,
-                       cellFill: cfg.cellFill, slotReadout: cfg.slotReadout,
+                       cellFill: cfg.cellFill, slotReadout: cfg.slotReadout, componentLines: cfg.componentLines,
                        layout: cfg.layout,
                        spinPath: cfg.spinPath, voiceSet: cfg.voiceSet,
                        letterVoice: cfg.letterVoice,
                        cubeScale: cfg.cubeScale,
-                       dailyGoal: cfg.dailyGoal, buzzer: cfg.buzzer,
+                       dailyGoal: cfg.dailyGoal, hideTimer: cfg.hideTimer, hideAccuracy: cfg.hideAccuracy, controls: cfg.controls, hideHud: cfg.hideHud, depthView: cfg.depthView, buzzer: cfg.buzzer,
                        haptics: cfg.haptics,
                        moveTrace: cfg.moveTrace, autoAdvance: cfg.autoAdvance };
   progress.stair = stairLog ? stairLog.map(v => +v.toFixed(4)) : null;

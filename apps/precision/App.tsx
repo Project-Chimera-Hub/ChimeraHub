@@ -5,6 +5,7 @@ import Calibration from './components/Calibration';
 import NBackGame from './components/NBackGame';
 import SettingsComponent from './components/Settings';
 import Performance from './components/Performance';
+import { DEFAULT_KEYS } from './keys';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { SYLLABLES } from './syllableAudio';
 
@@ -38,9 +39,11 @@ const DEFAULT_SETTINGS: Settings = {
   syllableEnabled: false,
   syllableRate: 1.0,
   syllablePoolSize: SYLLABLES.length,
+  syllableWordLength: 1,
   shapeVertices: 6,
   colorPattern: 'vertical',
   feedbackEnabled: true,
+  keyBindings: { ...DEFAULT_KEYS },
   variableIsiEnabled: false,
   variableIsiRange: 700,
   variableIsiMinRange: 350,
@@ -102,6 +105,7 @@ const App: React.FC = () => {
           stimulusDuration: settings.stimulusDuration,
           syllableRate: settings.syllableRate,
           syllablePoolSize: settings.syllablePoolSize,
+          syllableWordLength: settings.syllableWordLength,
         },
         score: finalScore,
         accuracy: accuracy,

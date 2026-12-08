@@ -103,9 +103,23 @@ const cfg = {
    * instead of making it easier.
    */
   slotReadout: 'off',
+  /* Grey lines from the middle to the lit place, one axis at a time (an assist). */
+  componentLines: false,
   layout: 'dense',
   cubeScale: 1,
   dailyGoal: 20,
+  /* The day's minutes kept out of sight until the goal is met, so the clock is
+     not something to watch. Off by default: the readout is what most want. */
+  hideTimer: false,
+  /* The running score kept out of the corner: watching it mid-block pulls
+     attention onto the number instead of the items. The report still shows it. */
+  hideAccuracy: false,
+  /* What sits under the cube: 'full' (Start, Stop, Pad), 'compact' (one small
+     start/stop beside the keys) or 'none' (keyboard only). */
+  controls: 'full',
+  /* How the cube is drawn: 'flat', 'perspective' or 'strong'. */
+  depthView: 'perspective',
+  hideHud: false,
   buzzer: false,
   /* A pulse for a wrong answer on a phone. On by default: unlike the buzzer it
      costs nothing to have on, works with the sound off, and on the desktop where
@@ -124,6 +138,13 @@ const cfg = {
   gate: 0,            // fraction of compare-only (gate-closed) trials
   retro: 0,           // 0 = off, else how many lags the post-cue can name
   varN: 0,            // 0 = fixed N, else the ± spread the per-trial lag is drawn in
+  nest: 0,            // 0 = the queue, else how many levels may be suspended at once
+  nestWidth: 1,       // branches per level under nesting: 1 a line, 2 a side branch each
+  openSpace: false,   // the cube may also move one step outside the lattice (Free Play)
+  everyAxis: true,    // in open space, every move changes all three coordinates
+  metaPairs: false,   // second order in fours: 1 with 2, 3 with 4, then the pair sums
+  nestFrames: false,  // each level's opener mirrors an axis for the moves inside it
+  nestMove: 'seen',   // nested second order: 'seen' jumps, or 'level' steps from the level's last item
   varPriority: true,  // cue one stream to prioritise per block
   fixedGlyphMap: false,   // live rule; Progression forces it off, see applyProgression
   glyphRel: 'map',        // relational glyphs: 'map' (set map + rank) or 'rank' (rank only)
@@ -140,6 +161,21 @@ const progCfg = {
      were reaching a ladder run out of Free Play's settings, so a box ticked in one
      mode silently changed what the other mode's recorded ability was about. */
   coordAxes: [], magnitudeCap: 2, pitchLoudness: false,
+  /* The ladder's stimuli, as chosen — see `progStreams`. Null is the default list,
+     so a record written before the choice existed climbs what it always climbed. */
+  streams: null, glyphRel: 'map',
+  /* Quaternary moves one axis at a time (the old moves); off is diagonals too. */
+  singleAxis: false,
+  /* The nested track's second dial: a side branch per level. A setting, not a
+     rung, so the ladder's depth means the same thing at either width. */
+  nestWidth: 1,
+  /* And the third: frames, where each level's opener mirrors an axis. */
+  nestFrames: false,
+  /* And the order: 1 the move's direction, 2 its relation to the level's last move. */
+  nestOrder: 1,
+  /* At second order, what a move is: the jump seen, or the step from the level's
+     last item (constants.js, nestByLevel). */
+  nestMove: 'seen',
 };
 
 /* Free Play keeps its own settings so switching modes doesn't clobber either one. */
@@ -150,10 +186,10 @@ const freeCfg = {
      the ladder, where it is earned rather than chosen. */
   toneCount: TONE_DEFAULT,
   spin: 60, frame: 'cube', interval: 2500, blockLength: 20, feedback: 'reveal',
-  lureRate: 0.20, meta: false, gate: 0, retro: 0, varN: 0,
+  lureRate: 0.20, meta: false, gate: 0, retro: 0, varN: 0, nest: 0, nestWidth: 1, nestFrames: false, nestMove: 'seen', openSpace: false, everyAxis: true, metaPairs: false,
   /* varPriority was missing here while cfg defaulted it on, so Free Play silently
      ran without the cue that progression uses. */
-  varPriority: true, fixedGlyphMap: false, glyphRel: 'map',
+  varPriority: true, fixedGlyphMap: false, glyphRel: 'map', singleAxis: false,
 };
 
 const TUNE_DEFAULTS = {
@@ -164,7 +200,9 @@ const TUNE_DEFAULTS = {
   /* Chance-corrected: 0 is a player who never presses, 1 is perfect. See
      `targetAccuracy` in ladder.js for why one number means the same thing at
      every milestone, and why it belongs per tier. */
-  targetAccuracy: 0.40,
+  targetAccuracy: 0.70,
+  /* Set once a record has been moved off the old 0.40 default (see persistence.js). */
+  targetV2: true,
 };
 
 /* The tunables for the tier you are on. Always mutated in place, never reassigned —
@@ -187,6 +225,23 @@ let prog = { streamCount: 1, n: 1, spinLevel: 0, interval: 5000, lureRate: 0.20,
    load, and editing one used to silently edit the other. */
 let rcTier = 3;
 const tiers = {};
+
+/*
+ * The nested track starts with a higher target than it would inherit.
+ *
+ * Most of a nested block is returns to the innermost suspended level, which a
+ * player holding one item gets right however deep the stream goes. Simulated,
+ * that player scores about 68% at depth two and one holding two scores about
+ * 82% at depth three — so at the usual 70% a rung would clear on a level less
+ * than it claims to ask for. At 85% it does not, up to depth three. It is a
+ * floor on the inherited value, never a cap: a higher target somebody already
+ * runs at is kept.
+ */
+const NEST_TARGET = 0.85;
+function nestTune(rc, t) {
+  if (rc === NEST_TIER) t.targetAccuracy = Math.max(NEST_TARGET, t.targetAccuracy || 0);
+  return t;
+}
 function tierState(rc) {
   return tiers[rc] || (tiers[rc] = {
     prog: { streamCount: 1, n: 1, spinLevel: 0, interval: 5000, lureRate: 0.20,
@@ -195,7 +250,7 @@ function tierState(rc) {
     /* A tier first visited mid-session inherits the settings you are already using,
        so the first switch carries your speeds across instead of dropping you on the
        factory defaults. They diverge from there. */
-    tune: { ...tune },
+    tune: nestTune(rc, { ...tune }),
   });
 }
 function switchTier(rc) {

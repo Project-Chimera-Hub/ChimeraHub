@@ -20,21 +20,33 @@ function updateHUD() {
     ? `Milestone ${pos.index} / ${pos.total}`
     : 'Free Play';
   const rc = relationalComplexity();
-  $('hudRC').textContent = 'RC ' + rc;
-  /* Quinary is not a deeper binding than quaternary, it is two of them at once —
-     so it is named as what it is rather than as one rung further up the same
-     scale, which "past the adult ceiling" would have implied. */
-  $('hudRCName').textContent = RC_NAMES[rc] +
-    (rc >= 5 ? ' · two frames at once' : rc === 4 ? ' · adult ceiling' : '');
+  $('hudRC').textContent = RC_NAMES[rc];
+  /* What the tier asks, said plainly. A second-order judgement over diagonal moves
+     is the one that cannot be split axis by axis (see RC_NAMES). */
+  $('hudRCName').textContent =
+    (rc >= 4 ? (cfg.singleAxis ? 'one axis at a time' : 'diagonals: angle between moves')
+    : rc === 3 ? 'direction of the move' : 'same or different') +
+    /* Which earlier item, when it is not the one a lag back. */
+    (cfg.nest ? ' \u00b7 against the last of its level' : '') +
+    (nestByLevel() ? ', moves measured from it' : '') +
+    (nestFrames() ? (cfg.meta ? ', returns across levels, each in its frame' : ', in the frame its levels set') : '') +
+    (metaPairsOn() ? ' · pairs: 1 with 2, 3 with 4, then the sums' : '') +
+    (everyAxisOn() ? ' · every move on every axis' : '');
   /* In variable mode the single number is a lie — what is fixed is the span the
      lag is drawn from, so that is what the HUD shows. */
-  $('hudN').textContent = cfg.varN ? `${cfg.n}±${cfg.varN}` : cfg.n;
+  /* Under nested levels the lag is always one and says nothing; the number that
+     matters is how many levels may be suspended, so the HUD names that instead. */
+  $('hudNLabel').textContent = cfg.nest ? 'Depth' : 'N';
+  $('hudN').textContent = cfg.nest ? cfg.nest + (nestWidth() > 1 ? ' × 2' : '') + (nestFrames() ? (nestFrameKind() === 'turn' ? ' turned' : ' mirrored') : '') : cfg.varN ? `${cfg.n}±${cfg.varN}` : cfg.n;
   $('hudSpinLabel').textContent = spinLabel();
+  /* Only what differs from the default earns a place: "still" is the default. */
+  $('hudSpinWrap').style.display = cfg.rotation ? '' : 'none';
   renderPriorityCue();
   $('hudTrial').textContent = `${state.scored}/${cfg.blockLength}`;
   $('hudLoad').textContent = computeLoad();
   $('hudAcc').textContent = Object.keys(state.tally).length
     ? Math.round(blockScore() * 100) + '%' : '—';
+  $('hudAccWrap').style.display = cfg.hideAccuracy ? 'none' : '';
 
   if (isProg) {
     $('speedWrap').style.display = '';
@@ -72,10 +84,26 @@ function minutesToday() {
   return banked + (state.activeMs + open) / 60000;
 }
 
+/* Whether the day's minutes are to be kept out of sight: asked for, a goal set,
+   and not yet met. Shared with the Data panel, which shows the same number. */
+function timerHidden(m = minutesToday()) {
+  const goal = cfg.dailyGoal || 0;
+  return !!cfg.hideTimer && goal > 0 && m < goal;
+}
+
 function renderDailyTimer() {
   const el = $('hudToday'), goalEl = $('hudGoal');
   if (!el) return;
   const m = minutesToday(), goal = cfg.dailyGoal || 0;
+  /* The Data panel's count, by the same rule and on the same tick: drawn only
+     with the panel, it showed the minutes the corner was hiding. */
+  const data = $('minutesToday');
+  if (data) data.textContent = timerHidden(m) ? '\u2014' : Math.floor(progress.dailyMinutes[today()] || 0);
+  if (timerHidden(m)) {
+    el.textContent = '\u2014'; el.style.color = '';
+    goalEl.textContent = ''; goalEl.style.color = '';
+    return;
+  }
   el.textContent = m < 1 && m > 0 ? '<1m' : Math.floor(m) + 'm';
   const hit = goal > 0 && m >= goal;
   el.style.color = hit ? 'var(--good)' : '';
@@ -89,11 +117,43 @@ setInterval(renderDailyTimer, 1000);
 /* Coloured against the target you are actually being held to, not against 85%.
    These were fixed at 0.85 and 0.70, which were the right lines when every block
    aimed at 80% — the staircase now places you wherever `targetAccuracy` says, and
-   it defaults to 40%. So a block that cleared a milestone was being painted red
+   it once defaulted to 40%. So a block that cleared a milestone was being painted red
    for scoring 56%: the colour said failure while the ladder promoted you.
    `advanceAt` and `demoteAt` are the lines the ladder itself moves on, so green
    means "this would advance you", amber "this holds", red "this would demote". */
 const barColor = a => a >= advanceAt() ? '#51cf66' : a >= demoteAt() ? '#fcc419' : '#ff6b6b';
+
+/*
+ * Returns against stays, for a nested block.
+ *
+ * The bars pool every judged item, and a stay is 1-back: a block can read 80%
+ * while most returns were missed. These two figures are the ones that say
+ * whether the suspended items were actually held, so they are printed whenever
+ * there is a stack to have held them on.
+ */
+function nestLine() {
+  const nt = state.nestTally;
+  if (!cfg.nest || !nt) return '';
+  const pc = a => a[1] ? Math.round(100 * a[0] / a[1]) + '%' : '\u2014';
+  return `<p style="text-align:center;margin:8px 0 0;font-size:12px">
+    Returns <b>${pc(nt.out)}</b> <span style="opacity:.6">(${nt.out[0]}/${nt.out[1]})</span> ·
+    stays <b>${pc(nt.stay)}</b> <span style="opacity:.6">(${nt.stay[0]}/${nt.stay[1]})</span>
+    ${nt.switch && nt.switch[1] ? `· switches <b>${pc(nt.switch)}</b> <span style="opacity:.6">(${nt.switch[0]}/${nt.switch[1]})</span>` : ''}
+    <span style="opacity:.6">— items answered exactly right</span></p>` + frameLine();
+}
+
+/* Frames: the answers the mirror changed, against the ones it did not. The gap
+   between the two is what holding the frame costs; a low first figure with a
+   high second is direction read right in the wrong frame. */
+function frameLine() {
+  const ft = state.frameTally;
+  if (!nestFrames() || !ft) return '';
+  const pc = a => a[1] ? Math.round(100 * a[0] / a[1]) + '%' : '\u2014';
+  return `<p style="text-align:center;margin:4px 0 0;font-size:12px">
+    ${nestFrameKind() === 'turn' ? 'Turned' : 'Mirrored'} <b>${pc(ft.framed)}</b> <span style="opacity:.6">(${ft.framed[0]}/${ft.framed[1]})</span> ·
+    ${nestFrameKind() === 'turn' ? 'unturned' : 'unmirrored'} <b>${pc(ft.plain)}</b> <span style="opacity:.6">(${ft.plain[0]}/${ft.plain[1]})</span>
+    <span style="opacity:.6">— axis answers, where the frame changed the answer and where it did not</span></p>`;
+}
 
 function showReport(score, verdict, headline, detail, milestone, load) {
   const rows = Object.entries(state.tally).map(([k, t]) => {
@@ -117,8 +177,9 @@ function showReport(score, verdict, headline, detail, milestone, load) {
   modalBox.innerHTML = `
     <h2>Block complete</h2>
     <p>Score <b style="color:${barColor(score)}">${Math.round(score*100)}%</b> ·
-       Load <b>${load}</b> · N ${cfg.n} · ${spinLabel()}</p>
+       Load <b>${load}</b> · ${cfg.nest ? 'Depth ' + cfg.nest + (nestFrames() ? (nestFrameKind() === 'turn' ? ' turned' : ' mirrored') : '') : 'N ' + cfg.n} · ${spinLabel()}</p>
     <div class="bars">${rows || '<p>No scored judgments.</p>'}</div>
+    ${nestLine()}
     ${headline ? `<div class="verdict ${verdict}">${headline}</div>` : ''}
     ${detail ? `<p style="text-align:center;margin:6px 0 0;font-size:12px">${detail}</p>` : ''}
     ${mBanner}

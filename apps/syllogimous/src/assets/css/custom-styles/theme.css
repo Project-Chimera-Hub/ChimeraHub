@@ -168,6 +168,10 @@ body {
  * Controls — pill chips, as in the bar of the reference              *
  * ------------------------------------------------------------------ */
 
+/* Pills scale off the corner-radius knob — `* 99` is a pill at any
+   non-zero radius, and square at 0. A fixed 999px kept them round under
+   the Mindbuild preset, whose whole form is that nothing is. */
+
 .btn {
     /* A pill under any theme with rounded corners, and square under one with
        none: radius 0 is the Chimera Hub look's whole form, and a pill there
@@ -191,6 +195,13 @@ body {
     border-color: rgba(var(--th-accent-rgb), 0.55);
     box-shadow: 0 0 calc(var(--th-glow) * 1.4) rgba(var(--th-accent-rgb), 0.3);
     color: var(--th-text);
+}
+
+/* thickstrap's hard navy drop under primary buttons, held to the glow knob:
+   unchanged wherever glow reaches its .25rem, and gone at glow 0, where the
+   Mindbuild preset otherwise wore a blue block under every sage button. */
+.btn-primary, .btn-outline-primary {
+    --shadow-size-sm: min(.25rem, var(--th-glow));
 }
 
 /*

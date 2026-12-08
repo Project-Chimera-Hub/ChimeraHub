@@ -49,6 +49,9 @@ export type NBackEvent = {
 
 export type Modality = 'spatial' | 'audio' | 'color' | 'shape' | 'syllable';
 
+/* The key that answers each modality, as KeyboardEvent.key lowercased. */
+export type KeyBindings = Record<Modality, string>;
+
 export type Score = {
   hits: Record<Modality, number>;
   misses: number;
@@ -113,9 +116,15 @@ export type Settings = {
      non-matches are things you heard recently anyway. Taken from the front of
      SYLLABLES, which is ordered to spread the inventory rather than group it. */
   syllablePoolSize: number;
+  /* Syllables said one after another per trial, as one pseudoword: 1 is the
+     single syllable, 4 is a four-syllable nonsense word. A match is the whole
+     word repeated. */
+  syllableWordLength: number;
   shapeVertices: number;
   colorPattern: ColorPattern;
   feedbackEnabled: boolean;
+  /* Which key answers which modality (see keys.ts). */
+  keyBindings: KeyBindings;
   variableIsiEnabled: boolean;
   variableIsiRange: number;
   variableIsiMinRange: number;
@@ -140,6 +149,7 @@ export type PerformanceRecord = {
     stimulusDuration?: number;
     syllableRate?: number;
     syllablePoolSize?: number;
+    syllableWordLength?: number;
   };
   score: Score;
   accuracy?: number; // Optional accuracy field

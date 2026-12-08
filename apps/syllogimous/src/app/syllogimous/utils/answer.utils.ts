@@ -75,9 +75,30 @@ function advanceClaim(q: Question) {
         q.choicePrompt = next.prompt ?? q.choicePrompt;
         q.userChoice = -1;
     }
+    /*
+     * A claim answered another way than the last brings its own control, and
+     * the last one's apparatus goes: options left on screen under a true-or-
+     * false claim would be a second way of answering it, scored by nobody.
+     */
+    if (next.answerMode) {
+        q.answerMode = next.answerMode;
+        if (next.answerMode === "boolean") {
+            q.choices = [];
+            q.correctChoice = -1;
+            q.choicePrompt = "";
+        }
+        q.selectAnswer = next.answerMode === "select" ? [...(next.selectAnswer ?? [])] : [];
+        q.selectAsked = next.answerMode === "select";
+        q.construct = next.answerMode === "construct" ? [...(next.construct ?? [])] : [];
+        if (next.answerMode === "construct") { q.choices = []; q.correctChoice = -1; q.choicePrompt = next.prompt ?? ""; }
+        q.userChoice = -1;
+    }
     // A claim that brought its own derivation is a claim the item's own would
     // have described wrongly.
     if (next.explanation) q.explanation = [...next.explanation];
+    /* Hints belong to the claim: the last claim's would be about another question. */
+    q.hints = next.hints ? [...next.hints] : [];
+    q.hintsShown = 0;
     /*
      * Where the claim replaces the premises, the part being asked about is what
      * changed and the part that cost the reading did not — a map's examples, a

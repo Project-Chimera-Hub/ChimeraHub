@@ -54,6 +54,12 @@ npm install --no-audit --no-fund --silent
 [ -d android ] || npx --yes cap add android
 npx --yes cap sync android
 
+# The app's own native code (tools/apk/native/), laid over the generated
+# project: a foreground service that keeps Syllogimous's Listen mode playing
+# with the screen off. From mindbuild, which shares this appId.
+echo "── the app's native code, over the generated project"
+node native/apply.mjs
+
 # tools/apk/assets/{icon,splash}.png are rendered from shell/favicon.svg by
 # tools/apk/make-assets.mjs; capacitor-assets cuts every Android size from them.
 echo "── [4/5] icon and splash, from shell/favicon.svg"

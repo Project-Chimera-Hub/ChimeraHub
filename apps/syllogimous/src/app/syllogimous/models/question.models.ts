@@ -63,6 +63,8 @@ export interface SeriesClaim {
      * derivation, because it is confidently about the wrong pair of objects.
      */
     explanation?: string[];
+    /** Help for this claim, revealed one step at a time on request (see `RenderedAsk.hints`). */
+    hints?: string[];
     /**
      * A screen with nothing to answer: read the set and carry it forward.
      *
@@ -104,6 +106,21 @@ export interface SeriesClaim {
      * Absent means nothing changes, which is what the other modes want.
      */
     premises?: string[];
+    /**
+     * How *this* claim is answered, where it is not how the item began.
+     *
+     * A staged item asks one thing after another in different ways: who is a
+     * knight, ticked; an analogy, picked; a verdict, true or false. The advance
+     * swaps the control along with the claim, and clears what belonged to the
+     * last one. Absent means the item's own mode, which is every other series.
+     * Never "map", whose apparatus the advance cannot swap; "construct" brings
+     * its own claims to build.
+     */
+    answerMode?: "boolean" | "choice" | "select" | "construct";
+    /** The options that are true, for a claim answered by selecting. */
+    selectAnswer?: number[];
+    /** What to build, for a claim answered by building. */
+    construct?: ConstructClaim[];
 }
 
 export interface ConstructClaim {
@@ -206,6 +223,8 @@ export class Question {
      * rather than something vague.
      */
     explanation: string[] = [];
+    /** Set on a belief-conflict syllogism: which way belief and logic disagree. */
+    beliefConflict?: "valid-unbelievable" | "invalid-believable";
     type: EnumQuestionType;
     isValid = false;
     premises: string[] = [];
@@ -594,6 +613,11 @@ export class Question {
     seriesFocusPremise = -1;
     /** What was answered for each, in order. Absent means never reached. */
     seriesAnswers: Array<boolean | undefined> = [];
+    /** The claim on screen's hints, and how many of them are showing. */
+    hints: string[] = [];
+    hintsShown = 0;
+    /** How many hints were taken on each claim, kept with the answer so a hinted answer is known as one. */
+    hintsUsed: number[] = [];
 
     positions: Record<string, number> = {};
 

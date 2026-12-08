@@ -9,20 +9,60 @@
        interval  →  rotation speed  →  N  →  number of stimuli
 
    Order of introduction: position is relational from the very first block. Every
-   stream added after it enters as an identity judgement, except size and quantity
-   — the two magnitude dimensions — which are relational and come last.
+   stream added after it used to enter as an identity judgement, so the higher
+   rungs were mostly plain multi-stream n-back and the relational part thinned
+   out as they climbed. They now enter as CROSS-STREAM relations (see
+   CROSS_STREAMS): "did the tone move the same way as the position?" — a
+   relation between two relations, as Listening Integration asks. Glyph stays an
+   identity stream (its sets have no single up), and size and quantity, the two
+   magnitude dimensions, are relational and come last.
    ============================================================ */
 
 const PROG_STREAMS = [
   { key:'position', mode:'relational' },
-  { key:'pitch',    mode:'identity'   },
-  { key:'color',    mode:'identity'   },
+  { key:'pitch',    mode:'cross'      },
+  { key:'color',    mode:'cross'      },
   { key:'glyph',    mode:'identity'   },
-  { key:'pan',      mode:'identity'   },
-  { key:'timbre',   mode:'identity'   },
+  { key:'pan',      mode:'cross'      },
+  { key:'timbre',   mode:'cross'      },
   { key:'size',     mode:'relational' },
   { key:'quantity', mode:'relational' },
 ];
+
+/*
+ * The streams the ladder actually introduces: the list above in its order, as
+ * the player has chosen it in Progression's Stimuli section — each stream on or
+ * off, identity or relational. `progCfg.streams` is null until somebody
+ * chooses, which is exactly the list above, so a ladder nobody has touched
+ * climbs what it always climbed.
+ *
+ * Chosen once, up front, and then the same at every rung: the stimulus digit
+ * still counts streams joining one at a time, only through this list rather
+ * than the fixed one. Position stays relational — it is the stream every block
+ * starts with, and the meta-relations that quaternary and quinary ask are
+ * relations between position moves.
+ */
+/* What can be chosen: the ladder's list, and after it the streams it never brings
+   in by itself — the spoken letter, identity only — off unless somebody turns them
+   on. Kept apart from PROG_STREAMS so a ladder nobody has touched gains no rung. */
+const PROG_CHOICES = [...PROG_STREAMS, { key:'letter', mode:'off' }];
+
+function progStreams(choice) {
+  const pick = choice !== undefined ? choice
+    : (typeof progCfg !== 'undefined' ? progCfg.streams : null);
+  if (!pick) return PROG_STREAMS;
+  const idOnly = k => typeof STREAMS !== 'undefined' && STREAMS[k] && STREAMS[k].idOnly;
+  return PROG_CHOICES
+    .map(s => {
+      if (s.key === 'position') return s;
+      const m = pick[s.key] || s.mode;
+      const crossable = typeof CROSS_STREAMS !== 'undefined' ? CROSS_STREAMS
+        : ['pitch', 'color', 'pan', 'timbre', 'size', 'quantity'];
+      const ok = m === 'cross' ? crossable.includes(s.key) : !(m === 'relational' && idOnly(s.key));
+      return { key: s.key, mode: ok ? m : 'identity' };
+    })
+    .filter(s => s.mode === 'identity' || s.mode === 'relational' || s.mode === 'cross');
+}
 
 /*
  * The properties the ladder turns into coordinate axes, in the order it does it.
@@ -43,12 +83,45 @@ const PROG_STREAMS = [
  */
 const PROG_AXES = ['pitch', 'color', 'size', 'quantity', 'glyph'];
 
+/*
+ * The axes this ladder actually converts: `PROG_AXES` in its order, keeping only
+ * the streams switched on in Progression's Stimuli. An axis is a stream turned
+ * into a direction of the move, so a stream that was turned off has nothing to
+ * convert — it used to come back anyway at the top of a quaternary ladder, as an
+ * axis, after being kept out of every block below it. The default list has all
+ * five on, so a ladder nobody has touched converts what it always did.
+ */
+function progAxes() {
+  const on = new Set(progStreams().map(s => s.key));
+  return PROG_AXES.filter(k => on.has(k));
+}
+
 /* Extra axes are a quaternary-and-up affair. At ternary an axis is one more
    independent up/down/neither and nothing else; the reason to want several is
    orthogonality, and only a second-order judgement ever asks about that. Below
    quaternary the boxes stay the player's own, exactly as they were. */
 const laddersAxes = () => typeof rcTier !== 'undefined' && rcTier >= 4;
-const maxAxisCount = () => laddersAxes() ? PROG_AXES.length : 0;
+
+/*
+ * The nested track: first-order judgements, with the earlier item found by
+ * level instead of by lag (see the sampler in model.js).
+ *
+ * It is a track of its own for the reason the tiers are: its own ladder, its
+ * own staircase and its own targets, because a speed earned against a queue
+ * says nothing about a speed against a stack, and one posterior cannot be about
+ * both. Its key is 1, below every tier, so that none of the `rcTier >= 4` tests
+ * that switch on second-order and the two frames can ever be true of it.
+ *
+ * On this track the ladder's N digit counts DEPTH. Everything about the
+ * odometer stays as it is — the still cube, the rotation steps, the stimuli —
+ * and only what the digit means changes, so `advanceLadder` and `regressLadder`
+ * need to know nothing about it.
+ */
+const NEST_TIER = 1;
+const nestedTier = () => typeof rcTier !== 'undefined' && rcTier === NEST_TIER;
+/* What the N digit is called on the track you are on. */
+const nWord = () => nestedTier() ? 'Depth' : 'N';
+const maxAxisCount = () => laddersAxes() ? progAxes().length : 0;
 
 /* Rotation is the whole of what separates the two frames at quinary: angles are
    rotation-invariant, so a still cube makes the screen relation a copy of the
@@ -92,20 +165,20 @@ const STAIR = {
   beta: 6.0,                        // slope, log10 units
   lapse: 0.03,                      // attention lapses; without it one bad block bites hard
   /*
-   * Where the interval is placed, ON THE CHANCE-CORRECTED SCALE.
+   * Where the interval is placed, ON THE CHANCE-CORRECTED SCALE: `streamScore`
+   * maps the best constant answer to 0 and perfect to 1.
    *
-   * This was 0.80, and the 0.85/0.70 band with it, as though the score it is
-   * compared against were a raw accuracy. It is not: `streamScore` maps "never
-   * pressed" to 0 and perfect to 1, and for the relational position stream the
-   * never-press rate is 2/3 by construction — three axis judgments per interval,
-   * one of them non-empty for an axis-aligned move. So 0.80 chance-corrected is
-   * about 93% of judgments answered exactly right, and the old band told a
-   * player scoring 85% raw to ease off.
-   *
-   * 0.40 is roughly 80% raw on that stream, which is the conventional target for
-   * adaptive n-back and comfortably inside what the staircase can resolve.
+   * 0.70 puts a first-order relational position stream at about 80% of judgments
+   * answered exactly right, the conventional target for adaptive n-back. Chance
+   * there is about 1/3, measured: moves are drawn over free cells, so on two
+   * judgments in three an axis did move and only one in three is "press nothing"
+   * (tools/ladder-check.js simulates the sampler to keep this honest). The
+   * default used to be 0.40 on the belief that chance was 2/3, which made it
+   * about 60% right at first order and 55% at second order, with the whole move
+   * known on fewer than half the trials. The settings hint now converts with the
+   * chance actually measured for your configuration.
    */
-  pTarget: 0.40,                    // default performance the interval is placed at
+  pTarget: 0.70,                    // default performance the interval is placed at
   /* The floor is low because the scale is: 0.20 is still well clear of chance.
      The ceiling keeps `stairC` finite against `lapse` — at 1 - lapse the log
      diverges — and 0.90 is already ~97% raw, past anyone's ceiling. */
@@ -294,7 +367,7 @@ function carryKind(p) {
   if (p.spinLevel === 0) return p.n < 2 ? 'n' : 'stimulus';   // rotation entering = major
   if (p.spinLevel < levels.length - 1) return 'spin';
   if (p.n < tune.nMax) return 'n';
-  if (p.streamCount < PROG_STREAMS.length) return 'stimulus';
+  if (p.streamCount < progStreams().length) return 'stimulus';
   if ((p.axisCount || 0) < maxAxisCount()) return 'axis';
   return 'cap';
 }
@@ -337,7 +410,7 @@ function advanceLadder(p) {
     p.spinLevel++;
   } else if (p.n < tune.nMax) {
     p.n++; p.spinLevel = 1;
-  } else if (p.streamCount < PROG_STREAMS.length) {
+  } else if (p.streamCount < progStreams().length) {
     p.streamCount++; p.n = Math.min(tune.nAfterStimulus, tune.nMax); p.spinLevel = 1;
   } else if ((p.axisCount || 0) < maxAxisCount()) {
     /*
@@ -404,20 +477,22 @@ function regressLadder(p) {
 function describeNext(p) {
   const levels = spinLevels();
   if (p.spinLevel === 0) {
-    if (p.n < 2) return { what: `N rises to 2`, why: 'still no rotation — just a longer gap to hold' };
-    return { what: `the cube starts rotating`, why: `slowly, one turn per ${levels[1]}s — and N drops back to 1` };
+    if (p.n < 2) return { what: `${nWord()} rises to 2`, why: nestedTier()
+      ? 'still no rotation — a second level to hold suspended'
+      : 'still no rotation — just a longer gap to hold' };
+    return { what: `the cube starts rotating`, why: `slowly, one turn per ${levels[1]}s — and ${nWord()} drops back to 1` };
   }
   if (p.spinLevel < levels.length - 1)
-    return { what: `rotation speeds up to ${levels[p.spinLevel + 1]}s per turn`, why: 'same N, less stable frame' };
+    return { what: `rotation speeds up to ${levels[p.spinLevel + 1]}s per turn`, why: `same ${nWord()}, less stable frame` };
   if (p.n < tune.nMax)
-    return { what: `N rises to ${p.n + 1}`, why: 'rotation resets to slowest' };
-  if (p.streamCount < PROG_STREAMS.length) {
-    const nx = PROG_STREAMS[p.streamCount];
+    return { what: `${nWord()} rises to ${p.n + 1}`, why: 'rotation resets to slowest' };
+  if (p.streamCount < progStreams().length) {
+    const nx = progStreams()[p.streamCount];
     return { what: `${STREAMS[nx.key].label} joins (${nx.mode})`,
-             why: `N drops to ${Math.min(tune.nAfterStimulus, tune.nMax)}, rotation resets` };
+             why: `${nWord()} drops to ${Math.min(tune.nAfterStimulus, tune.nMax)}, rotation resets` };
   }
   if ((p.axisCount || 0) < maxAxisCount()) {
-    const nx = PROG_AXES[p.axisCount || 0];
+    const nx = progAxes()[p.axisCount || 0];
     const label = STREAMS[nx] ? STREAMS[nx].label : nx;
     return { what: `${label} becomes an axis of the move`,
              why: `no longer a stream beside it — one more direction to be ` +

@@ -11,11 +11,11 @@
  * record, marked as not completed. */
 
 (function () {
-  var A = window.Algebra, R = window.Routes;
+  var A = window.Algebra, R = window.Routes, S = window.Spaces;
   var G_ORDER = ["space", "numbers", "notes", "days", "compass", "square", "pose"];
-  /* Routes on a cube are their own task in their own material: in the rotation they are
-     one round in every eight. */
-  var MATS = G_ORDER.concat(["cube"]);
+  /* Routes on a cube and glued spaces are each their own task in their own material: in the
+     rotation they are one round in every nine each. */
+  var MATS = G_ORDER.concat(["cube", "field"]);
   var T_ORDER = ["question", "possible", "howfar", "nback"];
   var COLOURS = { Red: "#e5534b", Blue: "#539bf5", Green: "#57ab5a", Gold: "#d4af37", Violet: "#b083f0", White: "#e6edf3" };
   var LETTER_COLOURS = { R: "Red", B: "Blue", G: "Green", O: "Gold", V: "Violet", W: "White" };
@@ -29,12 +29,16 @@
     inverse: ["undone instead of done", "⁻¹"], swap: ["two objects swapped", "⇆"], plain: ["a new arrangement", "≠"],
     flat: ["the cube read as a flat grid", "▭"], turn: ["a turn the wrong way", "q⇄Q"], turned: ["back, but turned", "↻⌂"],
     surprise: ["home on the cube, though not on a grid", "⌂▭"],
+    seams: ["every seam read as straight", "○"], noHand: ["mirrored square, but the walker not mirrored", "∅m"],
+    portal: ["the other sheet missed", "∅⁺"], velocity: ["the position mirrored, the velocity not", "∅v"],
+    tick: ["one tick off", "±t"], screen: ["the page offset copied instead of walked", "⧉"],
+    hand: ["mirrored once too many or too few times", "∓m"],
   };
   var LEVEL_KEY = "chimera.relations.level.v1";
   var CHECKPOINT_KEY = "chimera.relations.checkpoint.v1";
   var RECORD_KEY = "chimera.relations.record.v1";
   var ROTATION_KEY = "chimera.relations.rotation";
-  var VERSION = "1.4.0";
+  var VERSION = "1.5.0";
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -224,6 +228,82 @@
     return out + "</svg>";
   }
 
+  /* Glued spaces: the field drawn the way topology draws a glued square. Opposite edges
+     joined straight carry arrows the same way round, a twisted pair opposite ways; one
+     arrowhead on the east–west pair, two on the north–south. A seam onto the other sheet
+     is dashed, and the second sheet is drawn beside the first. A walk over a seam leaves
+     by one edge and comes back by the other: both ends carry the same number. A disc is
+     an object, its pointer its facing; a dashed ring means mirrored; a hollow ring is
+     where a walk ends. */
+  function fieldSVG(sp, o) {
+    o = o || {};
+    var c = o.cell || (Math.max(sp.W, sp.H) > 5 ? 36 : 42), W = sp.W * c, H = sp.H * c, gap = 40, pad = 24;
+    var sheets = S.hasSheet(sp) ? 2 : 1, TW = sheets * W + (sheets - 1) * gap + 2 * pad, TH = H + 2 * pad;
+    var ox = function (sh) { return pad + sh * (W + gap); };
+    var ctr = function (q) { return [ox(q.s || 0) + (q.x + 0.5) * c, pad + (sp.H - 1 - q.y + 0.5) * c]; };
+    var r1 = function (v) { return Math.round(v * 10) / 10; };
+    var tri = function (x, y, dir, n) {
+      var shapes = { up: [[0, -5], [-4, 3], [4, 3]], down: [[0, 5], [-4, -3], [4, -3]], right: [[5, 0], [-3, -4], [-3, 4]], left: [[-5, 0], [3, -4], [3, 4]] };
+      var outT = "";
+      for (var k = 0; k < (n || 1); k++) {
+        var off = (k - ((n || 1) - 1) / 2) * 8, dx = dir === "up" || dir === "down" ? 0 : off, dy = dir === "up" || dir === "down" ? off : 0;
+        outT += '<polygon class="ra-arrow" points="' + shapes[dir].map(function (q) { return r1(x + dx + q[0]) + "," + r1(y + dy + q[1]); }).join(" ") + '"/>';
+      }
+      return outT;
+    };
+    var out = '<svg class="ra-draw ra-field" viewBox="0 0 ' + TW + " " + TH + '" width="' + TW + '">';
+    for (var sh = 0; sh < sheets; sh++) {
+      var x0 = ox(sh), y0 = pad, k;
+      out += '<rect x="' + x0 + '" y="' + y0 + '" width="' + W + '" height="' + H + '" class="ra-face"/>';
+      for (k = 1; k < sp.W; k++) out += '<line x1="' + (x0 + k * c) + '" y1="' + y0 + '" x2="' + (x0 + k * c) + '" y2="' + (y0 + H) + '" class="ra-grid"/>';
+      for (k = 1; k < sp.H; k++) out += '<line x1="' + x0 + '" y1="' + (y0 + k * c) + '" x2="' + (x0 + W) + '" y2="' + (y0 + k * c) + '" class="ra-grid"/>';
+      for (k = 0; k < sp.W; k++) out += '<text x="' + (x0 + (k + 0.5) * c) + '" y="' + (y0 + H + 16) + '" class="ra-n ra-mid">' + "abcdefgh"[k] + "</text>";
+      for (k = 0; k < sp.H; k++) out += '<text x="' + (x0 - 12) + '" y="' + (y0 + (sp.H - 1 - k + 0.5) * c + 3) + '" class="ra-n ra-mid">' + (k + 1) + "</text>";
+      if (sheets === 2) out += '<text x="' + (x0 + W) + '" y="' + (y0 - 9) + '" class="ra-n ra-end">' + (sh ? "sheet ⁺" : "sheet") + "</text>";
+      if (!o.hideSeams) {
+        var xs = sp.x.sheet ? " ra-seam-sheet" : "", ys = sp.y.sheet ? " ra-seam-sheet" : "";
+        out += '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x0 + '" y2="' + (y0 + H) + '" class="ra-seam' + xs + '"/>'
+          + '<line x1="' + (x0 + W) + '" y1="' + y0 + '" x2="' + (x0 + W) + '" y2="' + (y0 + H) + '" class="ra-seam' + xs + '"/>'
+          + '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + (x0 + W) + '" y2="' + y0 + '" class="ra-seam' + ys + '"/>'
+          + '<line x1="' + x0 + '" y1="' + (y0 + H) + '" x2="' + (x0 + W) + '" y2="' + (y0 + H) + '" class="ra-seam' + ys + '"/>';
+        out += tri(x0, y0 + H / 2, "up") + tri(x0 + W, y0 + H / 2, sp.x.twist ? "down" : "up");
+        out += tri(x0 + W / 2, y0 + H, "right", 2) + tri(x0 + W / 2, y0, sp.y.twist ? "left" : "right", 2);
+      }
+    }
+    var jn = 0;
+    (o.paths || []).forEach(function (p) {
+      p.steps.forEach(function (st) {
+        var a = ctr(st.from), b = ctr(st.to), d = st.d, d2 = st.d2 || st.d;
+        var seg = function (u, v) { return '<line x1="' + r1(u[0]) + '" y1="' + r1(u[1]) + '" x2="' + r1(v[0]) + '" y2="' + r1(v[1]) + '" class="ra-path" stroke="' + p.colour + '"/>'; };
+        if (!st.seams.length) { out += seg(a, b); return; }
+        var ex = [a[0] + d[0] * c / 2, a[1] - d[1] * c / 2], en = [b[0] - d2[0] * c / 2, b[1] + d2[1] * c / 2];
+        out += seg(a, ex) + seg(en, b);
+        jn++;
+        [ex, en].forEach(function (pt) {
+          out += '<circle cx="' + r1(pt[0]) + '" cy="' + r1(pt[1]) + '" r="6" class="ra-jump" stroke="' + p.colour + '"/>'
+            + '<text x="' + r1(pt[0]) + '" y="' + r1(pt[1] + 2.5) + '" class="ra-jlbl" fill="' + p.colour + '">' + jn + "</text>";
+        });
+      });
+    });
+    (o.marks || []).forEach(function (mk) {
+      var q = mk.q, p = ctr(q), rr = c * 0.27;
+      if (q.f !== undefined) {
+        var dv = S.DIRS[q.f];
+        out += '<line x1="' + r1(p[0]) + '" y1="' + r1(p[1]) + '" x2="' + r1(p[0] + dv[0] * c * 0.46) + '" y2="' + r1(p[1] - dv[1] * c * 0.46) + '" stroke="' + mk.colour + '" stroke-width="3"/>';
+      }
+      if (mk.vel) {
+        var len = c * (mk.k === 2 ? 0.85 : 0.5);
+        out += '<line x1="' + r1(p[0]) + '" y1="' + r1(p[1]) + '" x2="' + r1(p[0] + mk.vel[0] * len) + '" y2="' + r1(p[1] - mk.vel[1] * len) + '" stroke="' + mk.colour + '" class="ra-vel"/>'
+          + '<circle cx="' + r1(p[0] + mk.vel[0] * len) + '" cy="' + r1(p[1] - mk.vel[1] * len) + '" r="2.6" fill="' + mk.colour + '"/>';
+      }
+      if (q.m) out += '<circle cx="' + r1(p[0]) + '" cy="' + r1(p[1]) + '" r="' + r1(rr + 4) + '" fill="none" stroke="' + mk.colour + '" stroke-dasharray="3 2"/>';
+      out += mk.ring ? '<circle cx="' + r1(p[0]) + '" cy="' + r1(p[1]) + '" r="' + r1(rr) + '" fill="none" stroke="' + mk.colour + '" stroke-width="2"/>'
+        : '<circle cx="' + r1(p[0]) + '" cy="' + r1(p[1]) + '" r="' + r1(rr) + '" fill="' + mk.colour + '"/>';
+      if (mk.label) out += '<text x="' + r1(p[0]) + '" y="' + r1(p[1] + 3) + '" class="ra-lbl">' + mk.label + "</text>";
+    });
+    return out + "</svg>";
+  }
+
   var NOTATION_GUIDE =
     "<h3>Compact notation</h3>"
     + "<p>Every premise is an equation. <b>Objects</b> are letters: R Red, B Blue, G Green, <b>O Gold</b>, V Violet, W White. "
@@ -243,11 +323,20 @@
     + "Round a corner a walk comes back turned, because three squares meet there where four would on a flat grid: <code>^Q^Q^</code> ends where it began, a quarter turn right. "
     + "<code>R⌂?</code>: select every walk (1–4, then Space) that brings Red back to its square facing the way it began. "
     + "<code>∃?</code>: possible only if walking the whole loop from Red comes back to Red exactly. <code>G=R^^q?</code>: is Gold where that walk takes Red?</p>"
+    + "<p><b>Glued spaces</b>: poses walked on a field whose edges are joined. The first line is the field: <code>▦5×4 x⋈ y○</code> is five columns (a–e, from the west) by four rows (1–4, from the south); "
+    + "the east and west edges are joined with a <b>twist</b> (⋈: off the east edge in row 1 you come back on the west edge in row 4, mirrored: your left and right swap, as on a Möbius band), and north and south <b>straight</b> (○: round and back, as on a cylinder). "
+    + "<b>⁺</b> on a seam: crossing it goes onto the other of two sheets, the same field again. <code>R=c2@6</code>: Red on c2 facing east; <code>c2⁺@6m</code>: on the second sheet, mirrored. Walks are the poses code; a mirrored walker's left and right turns are the other way. "
+    + "On screen the field is drawn with arrows on its joined edges: the same way round for straight, opposite ways for a twist. "
+    + "<code>R^^q^⌖?</code>: where does the walk end (1–4)? <code>R…⌂?</code>: home ⌂, back but mirrored ⇋, back but turned ↻, or away →. "
+    + "<code>R=b2→9</code>: Red is on b2 and moves one step north-east each tick (<code>→99</code> two steps); a twisted seam mirrors the velocity too. <code>R+3t⌖?</code> where after 3 ticks; <code>R⋂B≤4t?</code> do they land on the same square within 4; <code>→(6|9)</code> one of two velocities. "
+    + "<code>▦?</code>: walks and where they ended (<code>a2@6 ^^^^ ⇒ a3@6m</code>), which field is it? <code>∃?</code>: can the loop of walks close? "
+    + "<code>R:B=O:?</code>: Blue is Red walked w; which pose is Gold walked the same way, in Gold's own frame and over Gold's seams?</p>"
     + "<p><b>Questions</b>: <code>R=B6?</code> (answer <b>=</b> it must be, <b>≠</b> it can’t be, or <b>?</b> not settled: nothing links them, or it depends on how an either/or is read); <code>∃?</code> (can all of it be true?: ∃ yes, ∅ no); "
     + "<code>|R−B|₁?</code> steps along the grid, <code>|R−B|∞?</code> king's moves; <code>≡3?</code> the same arrangement as 3 back (≡ same, ≢ different), <code>≅3?</code> the same up to rotation. "
     + "While building the first n of an n-back round: <code>⊢k/n</code>, go on with ».</p>"
     + "<p><b>Traps</b> in explanations: ∅n nesting ignored, −L / −R one side's offsets dropped, ± wrong sign, ⇄ wrong order, @8 perspective read facing north, ±1 one step off, ↻ ↺ turned, ⇋ ⇅ mirrored, ⤡ diagonal, ⁻¹ undone (in poses: seen from the other side), ∅q the turn left out, q→ turned before stepping, ⇆ two swapped; "
-    + "on the cube, ▭ the cube read as a flat grid, ↻⌂ back but turned, q⇄Q a turn the wrong way.</p>";
+    + "on the cube, ▭ the cube read as a flat grid, ↻⌂ back but turned, q⇄Q a turn the wrong way; "
+    + "in glued spaces, ○ every seam read as straight, ∅m the square mirrored but not the walker, ∅⁺ the other sheet missed, ∅v the velocity not mirrored, ±t a tick off, ⧉ the page offset copied instead of walked, ∓m mirrored once too many or too few times.</p>";
 
   var EAR_GUIDE =
     "<h3>Eyes closed</h3>"
@@ -278,7 +367,7 @@
     id: "relations",
     name: "Relation Algebra",
     version: VERSION,
-    what: "Nested relations in seven materials, and routes on a cube",
+    what: "Nested relations in seven materials, routes on a cube, glued spaces",
     unit: "level",
     level: { start: 1, min: 1, max: 30 },
 
@@ -286,7 +375,11 @@
       "<p>Each trial describes some objects by how they relate: places on a grid, numbers, notes, days, headings, or a tile’s orientation. Combine the relations to answer.</p>"
       + "<p>A session is a run of <b>rounds</b>. A round is a set number of trials of one task in one material; the task and the material can change from round to round, and the level moves after every round. A session runs for the length you choose, 10 minutes to 5 hours; a long one is saved as it goes.</p>"
       + "<p><b>Tasks</b>: questions (true, false, or can’t tell when nothing links the two), possible (can every premise be true at once?), how far (steps apart), and structure n-back (the same arrangement as n back, however it is written).</p>"
-      + "<p><b>Routes on a cube</b> are poses walked on a cube's surface, where going round a corner turns you. Which walks come home, can a loop of walks close, and does a walk reach where another object stands? They are one round in every eight when the task and material both rotate.</p>"
+      + "<p><b>Routes on a cube</b> are poses walked on a cube's surface, where going round a corner turns you. Which walks come home, can a loop of walks close, and does a walk reach where another object stands?</p>"
+      + "<p><b>Glued spaces</b>: a field whose edges are joined straight, with a twist (crossing mirrors you, as on a Möbius band), or onto a second sheet — a new field every trial. Six kinds of trial in turn: where a walk ends, whether it comes home or back mirrored, things drifting by velocities, which field it is from walks seen in it, whether a loop of walks can close, and carrying a relation from one object to another. "
+      + "Routes and spaces are one round in nine each when the task and material both rotate.</p>"
+      + "<p><b>Levels</b>: any level can be played without earning it (Settings → Level). Unless <b>Hold the level</b> is on, it moves from there and becomes yours; held, it stays put and your earned level is kept. "
+      + "<b>Benchmark rounds</b> are glued spaces at one fixed level that never move your level: since the training level rises as you improve, they are the measure of progress (⊙ in the round summary).</p>"
       + "<p><b>Traps</b>: the wrong answers on offer are the answers of particular mistakes, and the explanation after a mistake names which.</p>"
       + NOTATION_GUIDE
       + EAR_GUIDE
@@ -310,6 +403,21 @@
       { key: "reveal", label: "Listen only: pause before the answer", type: "select", default: 6000, options: [
         { value: 2000, label: "2 s" }, { value: 4000, label: "4 s" }, { value: 6000, label: "6 s" }, { value: 8000, label: "8 s" },
         { value: 12000, label: "12 s" }, { value: 20000, label: "20 s" }, { value: 30000, label: "30 s" }] },
+      /* Any level can be played without earning it. Unless it is held, the level then moves
+         from there as usual and becomes the one kept. Held, it stays put for the session and
+         the earned level is left alone, so a level can be tried, or practised, as it is. */
+      { key: "startLevel", label: "Level", type: "select", default: "current", options: [
+        { value: "current", label: "My level, as earned" }].concat(Array.from({ length: 30 }, function (_, i) { return { value: i + 1, label: "Level " + (i + 1) }; })),
+        about: "Start at any level, no unlocking. Unless held, the level moves from there as usual and becomes yours." },
+      { key: "holdLevel", label: "Hold the level", type: "boolean", default: false,
+        about: "The level stays where it starts for the whole session, and your earned level is left as it was." },
+      /* Benchmark rounds: glued spaces at one fixed level, every so many rounds, never moving
+         the level. The training level moves with performance, so accuracy on it says little
+         about progress; a fixed level, in fresh items each time, does. */
+      { key: "bench", label: "Glued spaces: benchmark rounds", type: "select", default: 0, options: [
+        { value: 0, label: "Off" }, { value: 5, label: "Every 5th round" }, { value: 10, label: "Every 10th round" }],
+        about: "A round of glued spaces at one fixed level that never moves your level: a progress measure the moving level cannot muddy." },
+      { key: "benchLevel", label: "Benchmark level", type: "select", default: 12, options: Array.from({ length: 30 }, function (_, i) { return { value: i + 1, label: "Level " + (i + 1) }; }) },
       { key: "minutes", label: "Session length", type: "select", default: 20, options: [
         { value: 10, label: "10 minutes" }, { value: 15, label: "15 minutes" }, { value: 20, label: "20 minutes" }, { value: 30, label: "30 minutes" },
         { value: 45, label: "45 minutes" }, { value: 60, label: "1 hour" }, { value: 90, label: "1½ hours" }, { value: 120, label: "2 hours" },
@@ -319,12 +427,12 @@
         { value: "rotate", label: "A different task each round" }, { value: "question", label: "Questions" }, { value: "possible", label: "Possible?" },
         { value: "howfar", label: "How far? (space and numbers)" }, { value: "nback", label: "Structure n-back" },
         { value: "mixed", label: "Questions, possible and how far, mixed in each round" },
-        { value: "routes", label: "Routes on a cube (only)" }] },
+        { value: "routes", label: "Routes on a cube (only)" }, { value: "spaces", label: "Glued spaces (only)" }] },
       { key: "material", label: "Material", type: "select", default: "rotate", options: [
         { value: "rotate", label: "A different material each round" }, { value: "space", label: "Space (grid)" }, { value: "numbers", label: "Numbers" },
         { value: "notes", label: "Notes (mod 12)" }, { value: "days", label: "Days (mod 7)" }, { value: "compass", label: "Headings (mod 8)" },
         { value: "square", label: "Orientations (order matters)" }, { value: "pose", label: "Poses (place, facing and side together)" },
-        { value: "cube", label: "A cube's surface (routes)" }] },
+        { value: "cube", label: "A cube's surface (routes)" }, { value: "field", label: "A glued field (spaces)" }] },
       { key: "phrasing", label: "Nested places", type: "select", default: "mixed", options: [
         { value: "inline", label: "Inline" }, { value: "marks", label: "Marks" }, { value: "mixed", label: "Both, mixed" }] },
       { key: "perspective", label: "Perspective premises (space)", type: "boolean", default: true },
@@ -359,7 +467,10 @@
       useLetters = compact;
       Voice.rate = +set.rate || 1; Voice.which = set.voice; Voice.held = false;
       var stored = typeof load(LEVEL_KEY) === "number" ? load(LEVEL_KEY) : s.level;
-      var level = listen && set.listenLevel !== "current" ? +set.listenLevel : stored;
+      var hold = !!set.holdLevel && !listen;
+      var chosen = set.startLevel && set.startLevel !== "current" ? +set.startLevel : null;
+      var level = listen && set.listenLevel !== "current" ? +set.listenLevel : chosen || stored;
+      var kindStats = {}, benchStats = { trials: 0, correct: 0, level: +set.benchLevel || 12 };
       var startedAt = Date.now(), endMs = set.minutes * 60000, limit = set.timeLimit ? set.timeLimit * 1000 : null;
       var rows = [], lureStats = {}, roundsDone = [];
       var rot = 0;
@@ -419,7 +530,7 @@
         if (listen) return;
         var scored = rows.filter(function (r) { return typeof r.correct === "boolean"; });
         var correct = scored.filter(function (r) { return r.correct; }).length;
-        save(CHECKPOINT_KEY, { level: level, session: {
+        save(CHECKPOINT_KEY, { level: hold ? stored : level, session: {
           id: startedAt + "-cp", start: startedAt, end: Date.now(), activeSeconds: Math.round(s.now() / 1000), completed: false,
           mode: "rounds", level: s.level, levelEnd: level, trials: scored.length, correct: correct,
           accuracy: scored.length ? correct / scored.length : null, settings: set,
@@ -433,8 +544,9 @@
       }
       /* Show and/or say a description and its question. Resolves when the
          question has been said, which is when the answer is timed from. */
-      async function present(lines, question) {
-        s.show(ears ? '<div class="ra-card"><p class="ra-listen">' + (compact ? "◦" : "listening") + "</p></div>" : card(lines, question));
+      async function present(lines, question, extra) {
+        s.show(ears ? '<div class="ra-card"><p class="ra-listen">' + (compact ? "◦" : "listening") + "</p></div>"
+          : extra ? '<div class="ra-with-field">' + card(lines, question) + '<div class="ra-fieldbox">' + extra + "</div></div>" : card(lines, question));
         if (!aloud) return;
         await sayAll(lines.spoken || lines, set.gap);
         if (question) { await cue(); await say(question.spoken || String(question)); }
@@ -607,9 +719,123 @@
         return { done: done, right: right };
       }
 
+      /* ---- glued spaces ---- */
+      /* The six kinds take turns trial by trial, carrying on from round to round, and every
+         trial draws a field of its own. The question shows the field with its seams and the
+         objects standing in it, never a path: the walking is done in the head. The space
+         task hides the seams, since they are what it asks for. */
+      var spaceTurn = 0;
+      var HOME_KEYS = [["home", "⌂", "Home"], ["mirrored", "⇋", "Mirrored"], ["turned", "↻", "Turned"], ["away", "→", "Away"]];
+      var spTrap = function (k) { return k === "plain" ? "seams" : k; };
+      function poseText(q) { return compact ? "<code>" + esc(S.poseCode(q)) + "</code>" : esc(S.poseWords(q)); }
+      function squareText(q) { return compact ? "<code>" + esc(S.squareCode(q)) + "</code>" : esc(S.squareWords(q)); }
+      function obj(name, q, ring) { return { q: q, colour: COLOURS[name], label: ring ? null : tag(name), ring: !!ring }; }
+      function spacePicture(t) {
+        if (ears) return "";
+        var marks = [];
+        if (t.kind === "where" || t.kind === "home" || t.kind === "possible") marks.push(obj("Red", t.start));
+        if (t.kind === "transfer") marks.push(obj("Red", t.start), obj("Blue", t.blue), obj("Gold", t.gold));
+        if (t.kind === "drift") t.movers.forEach(function (m, i) {
+          marks.push({ q: { x: m.x, y: m.y, s: m.s }, colour: COLOURS[m.name], label: tag(m.name), vel: t.alt && i === 1 ? null : m.d, k: m.k });
+        });
+        return fieldSVG(t.space, { marks: marks, hideSeams: t.kind === "space" });
+      }
+      function spaceExplain(t, chosen) {
+        var trap = function (k) { return k ? "<p>" + (compact ? "" : "Trap: ") + esc(trapText(spTrap(k))) + "</p>" : ""; };
+        var walked = function (from, w, colour) { return { steps: S.walk(t.space, from, w).steps, colour: colour }; };
+        var lureOf = chosen !== null && t.options && t.options[chosen] ? t.options[chosen].lure : null;
+        var straight = function (a) { return " · " + (compact ? "○ " : "with straight seams: ") + esc(a); };
+        if (t.kind === "where" || t.kind === "transfer") {
+          var who = t.kind === "where" ? "Red" : "Gold", from = t.kind === "where" ? t.start : t.gold;
+          var paths = [walked(from, t.walk, COLOURS[who])], marks = [obj(who, from), obj(who, t.end, true)];
+          if (t.kind === "transfer") { paths.unshift(walked(t.start, t.walk, COLOURS.Red)); marks.push(obj("Red", t.start), obj("Blue", t.blue, true)); }
+          return "<p><b>" + (t.answer + 1) + "</b> · " + paint(who) + " " + poseText(t.end) + "</p>" + trap(lureOf) + fieldSVG(t.space, { paths: paths, marks: marks });
+        }
+        if (t.kind === "home") {
+          return "<p><b>" + (compact ? S.ANSWER_CODE[t.answer] : S.ANSWER_WORDS[t.answer]) + "</b> · " + poseText(t.end)
+            + (t.plainAnswer !== t.answer ? straight(S.ANSWER_WORDS[t.plainAnswer]) : "") + "</p>"
+            + fieldSVG(t.space, { paths: [walked(t.start, t.walk, COLOURS.Red)], marks: [obj("Red", t.start), obj("Red", t.end, true)] });
+        }
+        if (t.kind === "drift") {
+          var dp = t.movers.map(function (m, i) { return { steps: t.runs[i].steps, colour: COLOURS[m.name] }; }), dm = [];
+          t.movers.forEach(function (m, i) { dm.push(obj(m.name, { x: m.x, y: m.y, s: m.s }), obj(m.name, t.runs[i].at[t.ticks], true)); });
+          var head;
+          if (t.ask === "where") head = "<p><b>" + (t.answer + 1) + "</b> · " + paint("Red") + " " + squareText(t.runs[0].at[t.ticks]) + "</p>" + trap(lureOf);
+          else {
+            var word = { yes: compact ? "=" : "Yes", no: compact ? "≠" : "No", cant: compact ? "?" : "Can't tell" }[t.answer];
+            var when = function (k) { return k ? (compact ? "t" + k : "they meet at tick " + k) : (compact ? "∅" : "they never share a square"); };
+            head = "<p><b>" + word + "</b> · " + (t.alt ? (compact ? "" : "one velocity: ") + when(t.met) + (compact ? " | " : "; the other: ") + when(t.metAlt) : when(t.met)) + "</p>" + trap(t.lure);
+          }
+          return head + fieldSVG(t.space, { paths: dp, marks: dm });
+        }
+        if (t.kind === "space") {
+          return "<p><b>" + (t.answer + 1) + "</b> · " + (compact ? "<code>" + esc(S.optionSpaceCode(t.space)) + "</code>" : esc(S.optionSpaceWords(t.space))) + "</p>"
+            + fieldSVG(t.space, { paths: t.observations.map(function (ob) { return walked(ob.start, ob.walk, COLOURS.Red); }),
+                marks: [].concat.apply([], t.observations.map(function (ob) { return [obj("Red", ob.start), obj("Red", ob.end, true)]; })) });
+        }
+        return "<p><b>" + (t.answer === "possible" ? (compact ? "∃" : "Possible") : (compact ? "∅" : "Impossible")) + "</b> · "
+          + (t.answer === "possible" ? "walked round from Red, the loop comes back to Red exactly" : "walked round from Red, the loop ends on " + poseText(t.end))
+          + (t.plainAnswer !== t.answer ? straight(t.plainAnswer) : "") + "</p>"
+          + trap(t.lure !== "plain" ? t.lure : null) + "<p>" + (compact ? "⇒ " : "The loop from Red: ") + walkCode(t.loop) + "</p>"
+          + fieldSVG(t.space, { paths: [walked(t.start, t.loop, COLOURS.Red)], marks: [obj("Red", t.start), obj("Red", t.end, true)] });
+      }
+      function spaceHeard(t) {
+        if (t.kind === "where" || t.kind === "transfer") return ["It is " + (t.answer + 1) + ": " + S.poseWords(t.end) + "."];
+        if (t.kind === "home") return [S.ANSWER_WORDS[t.answer].replace(/^./, function (x) { return x.toUpperCase(); }) + "."]
+          .concat(t.plainAnswer !== t.answer ? ["With straight seams it would be " + S.ANSWER_WORDS[t.plainAnswer] + "."] : []);
+        if (t.kind === "drift") return t.ask === "where" ? ["It is " + (t.answer + 1) + ": " + S.squareWords(t.runs[0].at[t.ticks]) + "."]
+          : [{ yes: "Yes.", no: "No.", cant: "Can't tell: it depends on the velocity." }[t.answer]];
+        if (t.kind === "space") return ["It is " + (t.answer + 1) + ": " + S.optionSpaceWords(t.space) + "."];
+        return [t.answer === "possible" ? "Possible: the loop comes back to Red." : "Impossible: the loop ends on " + S.poseWords(t.end) + "."];
+      }
+      async function spacesRound(bench) {
+        var at = bench ? benchStats.level : level;
+        var o = S.difficulty(at), done = 0, right = 0, n = set.perRound;
+        for (var t = 0; t < n && s.now() < endMs; t++) {
+          var kind = S.KINDS[spaceTurn++ % S.KINDS.length], trial = S.trial(kind, A.Rng(), o);
+          if (!trial) continue;
+          var c = S.card(trial, compact), four = !!trial.options && (kind !== "drift" || trial.ask === "where"), bs;
+          if (four) bs = [0, 1, 2, 3].map(function (j) { return { id: String(j), label: String(j + 1), key: String(j + 1) }; });
+          else if (kind === "home") bs = HOME_KEYS.map(function (h, j) { return { id: h[0], label: lbl(h[1], h[2]), key: String(j + 1) }; });
+          else if (kind === "possible") bs = [{ id: "possible", label: lbl("∃", "Possible"), key: "f" }, { id: "impossible", label: lbl("∅", "Impossible"), key: "j" }];
+          else {
+            var yes = { id: "yes", label: lbl("=", "Yes"), key: "f" }, no = { id: "no", label: lbl("≠", "No"), key: "j" }, cant = { id: "cant", label: lbl("?", "Can't tell"), key: "k" };
+            bs = trial.alt ? (ears ? [yes, cant, no] : [yes, no, cant]) : [yes, no];
+          }
+          buttons(bs);
+          await present(c.lines, c.question, spacePicture(trial));
+          var r1 = await respond({ timeoutMs: limit }), given = r1 ? r1.id : null;
+          var chosen = four && given !== null ? +given : null;
+          var good = four ? chosen === trial.answer : given === trial.answer;
+          done++; if (good) right++;
+          tone(good);
+          /* Traps: every wrong option offered counts as seen, and as seen through when it
+             was not the one picked; otherwise the trial's own. */
+          if (four) trial.options.forEach(function (op, j) { if (op.lure) seen(spTrap(op.lure), chosen !== j); });
+          else if (trial.lure) seen(spTrap(trial.lure), good);
+          var signal = kind === "possible" ? "possible" : kind === "drift" && !four ? "yes" : null;
+          log({
+            target: signal ? trial.answer === signal : undefined,
+            response: signal ? (given === signal ? signal : null) : four ? (chosen === null ? null : chosen + 1) : given,
+            correct: good, rtMs: r1 ? r1.rtMs : null,
+            extra: { task: "spaces", material: "field", kind: kind, ask: trial.ask || null, field: S.spaceCode(trial.space),
+              bench: bench || undefined, features: S.features(trial),
+              answer: four ? trial.answer + 1 : trial.answer, said: four ? (chosen === null ? null : chosen + 1) : given,
+              lure: four ? (chosen !== null && trial.options[chosen] ? trial.options[chosen].lure || null : null) : trial.lure || null, level: at },
+          });
+          var ks = kindStats[kind] = kindStats[kind] || { trials: 0, correct: 0, rtMs: 0 };
+          ks.trials++; if (good) ks.correct++; if (r1) ks.rtMs += r1.rtMs;
+          if (bench) { benchStats.trials++; if (good) benchStats.correct++; }
+          if (!listen) s.feedback(good);
+          await explain(good, spaceExplain(trial, chosen), spaceHeard(trial));
+        }
+        return { done: done, right: right };
+      }
+
       /* ---- one round ---- */
-      async function round(task, G) {
+      async function round(task, G, bench) {
         if (task === "routes") return routesRound();
+        if (task === "spaces") return spacesRound(bench);
         var o = A.difficulty(level, task);
         if (!set.perspective) o.perspectiveShare = 0;
         var done = 0, right = 0, n = set.perRound;
@@ -722,43 +948,49 @@
        * Routes are a task and a material at once, so choosing either chooses
        * both. With both rotating the cube is the eighth material and its round
        * is routes: once in every eight rounds, with every other task in every
-       * other material within 32. Any fixed task, mixed included, keeps to the
-       * seven groups. */
+       * other material within 32. Glued spaces work the same way as the ninth.
+       * Any fixed task, mixed included, keeps to the seven groups. */
       function plan(r) {
         if (set.task === "routes" || set.material === "cube") return { task: "routes", material: "cube" };
+        if (set.task === "spaces" || set.material === "field") return { task: "spaces", material: "field" };
         var i = rot + r, mats = set.task === "rotate" ? MATS : G_ORDER, len = mats.length;
         var material = set.material === "rotate" ? mats[i % len] : set.material;
         if (material === "cube") return { task: "routes", material: "cube" };
+        if (material === "field") return { task: "spaces", material: "field" };
         var task = set.task === "rotate" ? T_ORDER[(set.material === "rotate" ? i % len + Math.floor(i / len) : i) % T_ORDER.length] : set.task;
         if (task === "howfar" && !A.GROUPS[material].metric) task = "question";
         return { task: task, material: material };
       }
-      var TASK_WORDS = { question: "questions", possible: "possible", howfar: "how far", nback: "n-back", mixed: "mixed", routes: "routes" };
-      var MATERIAL_WORDS = { space: "space", numbers: "numbers", notes: "notes", days: "days", compass: "headings", square: "tiles", pose: "poses", cube: "cube" };
-      function materialLabel(m) { return m === "cube" ? "Cube" : A.GROUPS[m].label; }
+      var TASK_WORDS = { question: "questions", possible: "possible", howfar: "how far", nback: "n-back", mixed: "mixed", routes: "routes", spaces: "spaces" };
+      var MATERIAL_WORDS = { space: "space", numbers: "numbers", notes: "notes", days: "days", compass: "headings", square: "tiles", pose: "poses", cube: "cube", field: "glued field" };
+      function materialLabel(m) { return m === "cube" ? "Cube" : m === "field" ? "Glued field" : A.GROUPS[m].label; }
       try {
-        var r = 0, empty = 0;
+        /* r counts rounds played; q the rounds of the rotation, which a benchmark round
+           does not use up. */
+        var r = 0, q = 0, empty = 0;
+        var isBench = function (k) { return !!set.bench && !listen && (k + 1) % set.bench === 0; };
         while (s.now() < endMs) {
-          var p = plan(r), task = p.task, material = p.material, G = A.GROUPS[material];
+          var bench = isBench(r), p = bench ? { task: "spaces", material: "field" } : plan(q), task = p.task, material = p.material, G = A.GROUPS[material];
           if (ears) {
             s.show('<div class="ra-card"><p class="ra-listen">' + (r + 1) + " · " + TASK_WORDS[task] + " · " + MATERIAL_WORDS[material] + "</p></div>");
             await say("Round " + (r + 1) + ". " + TASK_WORDS[task] + ", " + MATERIAL_WORDS[material] + (task === "nback" ? ", " + A.difficulty(level, task).n + " back" : "") + ".");
             await s.wait(700);
           }
-          var from = level, res = await round(task, G);
-          r++;
+          var from = level, res = await round(task, G, bench);
+          r++; if (!bench) q++;
           if (!res.done) { if (++empty >= 3) break; continue; }
           empty = 0;
           var acc = res.right / res.done;
-          if (!listen) {
+          /* A held level, a benchmark round and listening all leave the level alone. */
+          if (!listen && !hold && !bench) {
             if (res.done >= Math.min(4, set.perRound)) level = acc >= 0.8 ? Math.min(30, level + 1) : acc < 0.6 ? Math.max(1, level - 1) : level;
             save(LEVEL_KEY, level);
           }
           hud();
-          roundsDone.push({ task: task, material: material, trials: res.done, correct: res.right, from: from, to: level });
+          roundsDone.push({ task: task, material: material, trials: res.done, correct: res.right, from: bench ? benchStats.level : from, to: bench ? benchStats.level : level, bench: bench || undefined });
           checkpoint();
           if (s.now() >= endMs) break;
-          var nx = plan(r), nextTask = nx.task, nextMaterial = nx.material;
+          var nx = isBench(r) ? { task: "spaces", material: "field" } : plan(q), nextTask = nx.task + (isBench(r) ? " (benchmark)" : ""), nextMaterial = nx.material;
           var left = Math.max(0, Math.round((endMs - s.now()) / 60000));
           if (ears) {
             buttons([]);
@@ -769,13 +1001,14 @@
           }
           buttons([{ id: "next", label: compact ? "»" : "Next round", key: " " }]);
           s.show('<div class="ra-card ra-round' + (compact ? " ra-code" : "") + '"><p class="ra-q">' + (compact
-            ? "#" + r + " · " + Math.round(acc * 100) + "% · L" + from + "→" + level + " · → " + nextTask + "/" + nextMaterial + " · " + left + "m"
-            : "Round " + r + ": " + Math.round(acc * 100) + "% · level " + from + " → " + level + ". Next: " + nextTask + ", " + materialLabel(nextMaterial) + ". " + left + " min left.") + "</p></div>");
+            ? "#" + r + (bench ? " ⊙" : "") + " · " + Math.round(acc * 100) + "% · " + (bench ? "L" + benchStats.level + " ⊙" : "L" + from + "→" + level + (hold ? " ⊓" : "")) + " · → " + nextTask + "/" + nextMaterial + " · " + left + "m"
+            : "Round " + r + (bench ? " (benchmark, level " + benchStats.level + ")" : "") + ": " + Math.round(acc * 100) + "%"
+              + (bench ? "" : " · level " + from + " → " + level + (hold ? " (held)" : "")) + ". Next: " + nextTask + ", " + materialLabel(nextMaterial) + ". " + left + " min left.") + "</p></div>");
           await s.respond({ accept: ["next"], timeoutMs: 8000 });
         }
         if (ears) await say(listen ? "Session over." : "Session over. Level " + level + ".");
       } finally {
-        try { localStorage.setItem(ROTATION_KEY, String(rot + Math.max(1, roundsDone.length))); } catch (e) {}
+        try { localStorage.setItem(ROTATION_KEY, String(rot + Math.max(1, q))); } catch (e) {}
         checkpoint(true);
         hush();
         if (watch) watch.disconnect();
@@ -786,8 +1019,10 @@
       }
       return { mode: listen ? "listen" : "rounds", modalities: ears ? ["audio"] : ["visual"].concat(aloud ? ["audio"] : []),
         // Listening leaves the level where it was.
-        levelEnd: listen ? stored : level,
-        extra: { rounds: roundsDone, lures: lureStats, notation: set.notation, play: aloud ? set.play : "screen" } };
+        levelEnd: listen || hold ? stored : level,
+        extra: { rounds: roundsDone, lures: lureStats, notation: set.notation, play: aloud ? set.play : "screen",
+          levelPlayed: chosen || undefined, held: hold || undefined,
+          spaces: Object.keys(kindStats).length ? kindStats : undefined, bench: benchStats.trials ? benchStats : undefined } };
     },
   });
 })();

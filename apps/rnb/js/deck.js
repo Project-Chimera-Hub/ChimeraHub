@@ -9,17 +9,28 @@ function deckGroups() {
   const groups = [];
   STREAM_KEYS.forEach(k => {
     const m = cfg.streams[k];
-    if (m !== 'identity' && m !== 'relational') return;
+    if (k === 'view' && m === 'meta') {
+      groups.push({ key: 'view', label: 'View turn vs. the turn before ↺', color: STREAMS.view.color,
+                    channels: STREAMS.view.meta });
+      return;
+    }
+    if (m !== 'identity' && m !== 'relational' && m !== 'cross') return;
     const spec = STREAMS[k];
 
-    if (k === 'position' && m === 'relational' && cfg.meta) {
+    if (k === 'position' && m === 'relational' && metaPairsOn()) {
+      groups.push({ key:'position', label:'Move vs. its pair partner ↺', color: spec.color, channels: spec.meta });
+      groups.push({ key:'position3', label:'Σ 1+2 vs. Σ 3+4', color:'#ffd43b', channels: spec.metaSum });
+    } else if (k === 'position' && m === 'relational' && cfg.meta) {
       /* One group per frame the relation is asked in, exactly as the first-order
          judgement splits — at quinary both are live on the same trial and two
          answers have to be statable at once. */
       const both = cfg.frame === 'both';
+      /* Diagonal steps on every axis are never square to each other: no key
+         for what cannot come up (metaOrthOff). */
       if (cfg.frame === 'cube' || both)
         groups.push({ key:'position', label:'Move vs. previous move ↺' + (both ? ' · cube' : ''),
-                      color: spec.color, channels: spec.meta });
+                      color: spec.color,
+                      channels: metaOrthOff() ? spec.meta.filter(c => c.id !== 'meta-diff') : spec.meta });
       if (cfg.frame === 'screen' || both)
         groups.push({ key:'position2', label:'Move vs. previous move ↺ · screen',
                       color:'#9ccc65', channels: spec.metaScreen });
@@ -38,7 +49,7 @@ function deckGroups() {
       groups.push({ key:k, label:'Glyph rank ↔', color: spec.color,
                     channels: spec.relational.filter(c => c.id === 'glyph-up' || c.id === 'glyph-down') });
     } else {
-      groups.push({ key:k, label: spec.label + (m === 'relational' ? ' ↔' : ' ='),
+      groups.push({ key:k, label: spec.label + (m === 'relational' ? ' ↔' : m === 'cross' ? ' ⇈ position' : ' ='),
                     color: spec.color, channels: spec[m] });
     }
   });
@@ -271,6 +282,13 @@ function buildDeck() {
      row was one, and the cube gives back the height on a phone (responsive.css). */
   document.documentElement.classList.toggle('deck-compass', anyCompass);
   measureDock();
+  /* Open space is fitted to the screen above these keys (openSpaceFit); keys of
+     another height move that line, so the space is fitted again. */
+  if (openSpaceOn() && state.cells.length) {
+    const dr = document.querySelector('.dock').getBoundingClientRect();
+    const bottom = dr.height ? Math.max(0, window.innerHeight - dr.top + 8) : 0;
+    if (Math.abs(bottom - (state.openBottom || 0)) > 2) buildCube(cfg.dim);
+  }
 }
 
 /*
@@ -339,8 +357,13 @@ function traceMove(trial) {
    * diagonal has none; the arms flash for all of them, which is what says the
    * move was more than one.
    */
-  const names = moveNames(trial && trial.pair
-    ? moveVectorOf(trial.pair[0], trial.pair[1]) : null);
+  /* Under nesting the move judged is the jump seen, not the step from the partner —
+     unless moves are measured from the level, when it is that step, and the arrow
+     shows the move that was never on screen. */
+  /* Pairs mode: the move is its own vector, from its outlined start. */
+  const mv = trial && (trial.fromIdx != null ? [{ cellIdx: trial.fromIdx }, trial]
+    : trial.nest && cfg.meta && !nestByLevel() ? trial.visMove : trial.pair);
+  const names = moveNames(mv ? moveVectorOf(mv[0], mv[1]) : null);
   if (!names.length) return;
   showMoveArrow(names[0]);
   state.traceUntil = state.trial + 1;

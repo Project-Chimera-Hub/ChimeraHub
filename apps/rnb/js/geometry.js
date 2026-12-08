@@ -164,7 +164,12 @@ function solveSpinView(dim) {
 }
 
 function buildCube(dim) {
-  const layout = cfg.layout || 'dense';
+  /* Open space draws its own way, so the cube layout has no say while it is on.
+     It used to be the dense layout's only, and under Spaced it switched itself off
+     without a word: the lattice came back, spaced and full-size, and turned with
+     the view stream. */
+  const open = openSpaceOn();
+  const layout = open ? 'dense' : (cfg.layout || 'dense');
   /* Set BEFORE the lattice is measured. On a phone the stage footprint is what the
      screen affords and --cube-size is derived from it, so these classes decide the
      width that `size` is about to read — flipping them afterwards builds the cube at
@@ -176,14 +181,25 @@ function buildCube(dim) {
   const solvedSpin = cfg.rotation && cfg.spinPath !== 'free';
   document.documentElement.classList.toggle('spin-stage', solvedSpin);
   document.documentElement.classList.toggle('tumble-stage', cfg.rotation && !solvedSpin);
+  /* Open space fills the screen, so the stage it measures has to be full-screen
+     before the lattice reads its width (scene.css, .open-space-view). */
+  document.documentElement.classList.toggle('open-space-view', open);
 
   gridCube.innerHTML = '';
   state.cells = [];
   const size = gridCube.clientWidth || 240;
-  const off = (dim - 1) / 2;
+  /* Open space: one more layer on every side, and nothing drawn of the lattice —
+     only the three coordinate axes through the middle, ticked at every place, so
+     where the cube is is read against the axes. The space fills the screen: the
+     wrapper is as wide as the screen's short side, the outer places sit about two
+     fifths of it from the middle, and the cube is half a place across, an object
+     in a space rather than a cell in a grid. */
+  const grid = dim + (open ? 2 : 0);
+  const off = (grid - 1) / 2;
+  gridCube.classList.toggle('open-space', open);
 
-  let step = size / dim;
-  let cellSize = step;
+  let step = open ? openSpaceFit(grid, size * 0.8 / (dim + 1)) : size / dim;
+  let cellSize = open ? step * 0.5 : step;
 
   /* Solved whenever the cube spins, layout aside: the gizmo arms are aimed at it too. */
   spinView = solvedSpin ? solveSpinView(dim) : null;
@@ -228,11 +244,13 @@ function buildCube(dim) {
     staticView = null;
   }
 
-  for (let x = 0; x < dim; x++)
-    for (let y = 0; y < dim; y++)
-      for (let z = 0; z < dim; z++) {
+  for (let x = 0; x < grid; x++)
+    for (let y = 0; y < grid; y++)
+      for (let z = 0; z < grid; z++) {
         const cell = document.createElement('div');
-        cell.className = 'cell';
+        /* A place outside the old lattice: drawn only while the cube is in it. */
+        const outside = open && [x, y, z].some(c => c === 0 || c === grid - 1);
+        cell.className = outside ? 'cell outside' : 'cell';
         cell.style.width = cell.style.height = cellSize + 'px';
         cell.style.left = cell.style.top = `calc(50% - ${cellSize / 2}px)`;
         cell.style.transform =
@@ -246,12 +264,19 @@ function buildCube(dim) {
           faces.forEach(f => { f.style.setProperty('--depth-edge', col); });
         }
         gridCube.appendChild(cell);
-        state.cells.push({ el: cell, x, y, z });
+        state.cells.push(outside ? { el: cell, x, y, z, outside: true } : { el: cell, x, y, z });
       }
 
   state.builtSize = size;
-  buildCubeFrame(size);
-  buildGuides(size);
+  /* The distance between neighbouring places as built: in the spaced layout it is
+     not size / dim, and anything drawn to a place has to use this one. */
+  state.cellStep = step;
+  state.latticeDim = grid;
+  state.latticePitch = open ? step : null;
+  if (open) buildAxisLines(grid, step, openAxisLength());
+  else buildCubeFrame(size);
+  buildGuides(open ? grid * step : size);
+  buildComponentLines();
   buildMoveArrow(size);
   buildGizmo();
   applyCellVis();
@@ -271,6 +296,172 @@ function buildCubeFrame(size) {
     frame.appendChild(f);
   });
   gridCube.appendChild(frame);
+}
+
+/*
+ * Open space's pitch: as wide as the design allows (`cap`), and no wider than
+ * keeps the cube in full view at every place, from every angle the camera takes.
+ *
+ * The free area is the screen above the answer keys and below the top bar; the
+ * stage is resized to it (--open-bottom), so the space is centred in what can be
+ * seen. The angles are the view stream's whole range, sampled between its
+ * viewpoints because the camera glides through them, or a whole turn while the
+ * cube spins, or the resting view. Perspective keeps a convex shape convex, so the
+ * eight outer corners of the box every cube sits in are the only points to test:
+ * each has to land inside the free area and stay in front of the camera.
+ */
+function openSpaceFit(grid, cap) {
+  const root = document.documentElement;
+  const dock = document.querySelector('.dock');
+  const dr = dock ? dock.getBoundingClientRect() : null;
+  const bottom = dr && dr.height ? Math.max(0, window.innerHeight - dr.top + 8) : 0;
+  root.style.setProperty('--open-bottom', bottom + 'px');
+  state.openBottom = bottom;
+  const stage = gridCube.closest('.cube-stage');
+  const sr = stage.getBoundingClientRect();
+  const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2;
+  const box = { l: 10, r: window.innerWidth - 10, t: 58, b: sr.bottom - 6 };
+  const pv = getComputedStyle(stage).perspective;
+  const P = pv && pv !== 'none' ? parseFloat(pv) : 0;
+
+  const M = t => { try { return new DOMMatrixReadOnly(t); } catch (e) { return null; } };
+  const mats = [];
+  if (cfg.streams && cfg.streams.view && cfg.streams.view !== 'off') {
+    const span = (a, n) => { const lo = Math.min(...a), hi = Math.max(...a);
+      return Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1)); };
+    span(VIEW_PITCH, 5).forEach(p => span(VIEW_YAW, 5).forEach(y => mats.push(M(viewTransform(p, y)))));
+  } else if (cfg.rotation) {
+    const free = cfg.spinPath === 'free';
+    const sv = free ? null : solveSpinView(cfg.dim);
+    const pitch = sv ? sv.ax : -30;
+    for (let i = 0; i < 36; i++) {
+      const a = 360 * i / 36;
+      mats.push(M(free ? `rotateX(${-30 + a}deg) rotateY(${a}deg)`
+                       : `rotateZ(${-a}deg) rotateX(${pitch}deg) rotateY(${a}deg)`));
+    }
+  } else {
+    mats.push(M(viewTransform(VIEW_PITCH[1], VIEW_YAW[1])));
+  }
+  const views = mats.filter(Boolean);
+  const off = (grid - 1) / 2;
+  const fits = s => {
+    const R = off * s + 0.25 * s;              // the cube is half a place across
+    for (const m of views) for (const X of [-R, R]) for (const Y of [-R, R]) for (const Z of [-R, R]) {
+      const p = m.transformPoint({ x: X, y: Y, z: Z, w: 1 });
+      if (P && p.z > 0.85 * P) return false;
+      const k = P ? P / (P - p.z) : 1;
+      const sx = cx + p.x * k, sy = cy + p.y * k;
+      if (sx < box.l || sx > box.r || sy < box.t || sy > box.b) return false;
+    }
+    return true;
+  };
+  if (!views.length || fits(cap)) return cap;
+  let lo = 0, hi = cap;
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  return lo;
+}
+
+/*
+ * How long open space's axes are drawn: past every edge of the screen. They are
+ * chains of short segments (buildAxisLines), so neither of the limits on one long
+ * strip applies — a strip several screens long vanished on a phone, wider than the
+ * GPU would draw, and one past the viewer's position was cut by the 3D sorting.
+ * A segment that ends up behind the viewer is simply not drawn.
+ */
+function openAxisLength() {
+  return 2.4 * Math.max(window.innerWidth, window.innerHeight);
+}
+
+/* Open space: the three coordinate axes through the middle of the space, each the
+   full width of it in its own pair of axis colours, with a tick at every place so a
+   position can be counted off them. Each line and tick is two crossed strips, like
+   the rails, so none of them vanishes edge-on. */
+function buildAxisLines(grid, step, length) {
+  const g = document.createElement('div');
+  g.className = 'axis-lines';
+  /* Long enough to run off every edge of the screen at any angle. */
+  const L = length || grid * step, off = (grid - 1) / 2, TICK = Math.max(6, step * 0.16);
+  const strip = (len, transform, cls, bg) => [0, 90].forEach(roll => {
+    const e = document.createElement('div');
+    e.className = cls;
+    e.style.width = len + 'px';
+    e.style.left = `calc(50% - ${len / 2}px)`;
+    if (bg) e.style.background = bg;
+    e.style.transform = `${transform} rotateX(${roll}deg)`;
+    g.appendChild(e);
+  });
+  /* Each axis is a chain of short segments, one place long, not one long strip:
+     Chrome's 3D sorting cut a strip longer than about 1.4 perspective distances in
+     half whenever the lit cell was in the scene, and the near half of the axis
+     vanished mid-block. The colour runs from one pole's to the other's along the
+     chain, as it did along the single strip. */
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (A, B, t) => `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`;
+  const segs = Math.max(1, Math.ceil(L / step)), seg = L / segs;
+  RAIL_AXES.forEach((ax, a) => {
+    const c0 = hex(ax.grad[0]), c1 = hex(ax.grad[1]);
+    for (let s = 0; s < segs; s++) {
+      const mid = -L / 2 + (s + 0.5) * seg, at = [0, 0, 0]; at[a] = mid;
+      strip(seg + 0.5, `translate3d(${at[0]}px, ${at[1]}px, ${at[2]}px) ${ax.orient}`, 'axis-line',
+        `linear-gradient(to right, ${mix(c0, c1, s / segs)}, ${mix(c0, c1, (s + 1) / segs)})`);
+    }
+    /* Ticks across the axis, along the next axis round. */
+    const across = RAIL_AXES[(a + 1) % 3].orient;
+    for (let k = 0; k < grid; k++) {
+      const d = (k - off) * step, at = [0, 0, 0]; at[a] = d;
+      strip(TICK, `translate3d(${at[0]}px, ${at[1]}px, ${at[2]}px) ${across}`, 'axis-tick');
+    }
+  });
+  gridCube.appendChild(g);
+}
+
+/*
+ * Component lines: the lit place taken apart into its three components, the way a
+ * vector is drawn — grey lines from the middle along east–west, then along A–B,
+ * then up or down to the cube. The two flat axes first and the vertical last, so
+ * the path walks the floor to the spot under the cube and climbs to it.
+ */
+function buildComponentLines() {
+  const g = document.createElement('div');
+  g.className = 'components';
+  state.componentSegs = [0, 2, 1].map(axis => ({
+    axis,
+    pair: [0, 90].map(roll => {
+      const e = document.createElement('div');
+      e.className = 'component';
+      g.appendChild(e);
+      return { el: e, roll };
+    }),
+  }));
+  gridCube.appendChild(g);
+  applyComponentLines();
+}
+
+/* `p` is the lit place's centre, in the lattice's own pixels; `from` where the
+   lines start, the origin unless the move has a start of its own (pairs mode). */
+function positionComponents(p, from = [0, 0, 0]) {
+  if (!state.componentSegs) return;
+  const at = from.slice();
+  state.componentSegs.forEach(seg => {
+    const a = seg.axis, L = p[a] - from[a], len = Math.abs(L);
+    const mid = at.slice(); mid[a] += L / 2;
+    seg.pair.forEach(r => {
+      r.el.style.display = len < 0.5 ? 'none' : '';
+      r.el.style.width = len + 'px';
+      r.el.style.left = `calc(50% - ${len / 2}px)`;
+      r.el.style.transform =
+        `translate3d(${mid[0]}px, ${mid[1]}px, ${mid[2]}px) ${RAIL_AXES[a].orient} rotateX(${r.roll}deg)`;
+    });
+    at[a] += L;
+  });
+  gridCube.classList.add('components-shown');
+}
+
+/* Open space only: on the cube the lattice already says where a place is, and
+   the lines were one more thing drawn through it. */
+const componentLinesOn = () => !!cfg.componentLines && openSpaceOn();
+function applyComponentLines() {
+  gridCube.classList.toggle('components-on', componentLinesOn());
 }
 
 /* Three rails through the active slot, one per axis, each running the full width of
@@ -386,12 +577,13 @@ function hideMoveArrow() {
 
 /* Slide the rails onto the lit cell. Translate first, then orient, so each rail
    pivots about the slot centre rather than the cube centre. */
-function positionGuides(cellIdx) {
+function positionGuides(cellIdx, fromIdx) {
   if (!state.rails) return;
-  const dim = cfg.dim, size = gridCube.clientWidth || 240;
-  const cs = size / dim, off = (dim - 1) / 2;
-  const c = state.cells[cellIdx];
-  const p = [(c.x - off) * cs, (c.y - off) * cs, (c.z - off) * cs];
+  const dim = latticeDim(), size = gridCube.clientWidth || 240;
+  /* The built step: size / dim put the rails beside the cells in the spaced layout. */
+  const cs = state.cellStep || size / dim, off = (dim - 1) / 2;
+  const px = c => [(c.x - off) * cs, (c.y - off) * cs, (c.z - off) * cs];
+  const p = px(state.cells[cellIdx]);
   /* Each rail spans its own axis, so it is only offset along the other two. */
   const offsets = [[0, p[1], p[2]], [p[0], 0, p[2]], [p[0], p[1], 0]];
   state.rails.forEach((pair, i) => {
@@ -401,6 +593,7 @@ function positionGuides(cellIdx) {
         `translate3d(${tx}px, ${ty}px, ${tz}px) ${r.orient} rotateX(${r.roll}deg)`;
     });
   });
+  positionComponents(p, fromIdx != null ? px(state.cells[fromIdx]) : undefined);
 }
 
 const CELL_VIS_MODES = ['lattice', 'contrast', 'guides', 'rails', 'solo'];
@@ -449,10 +642,17 @@ const READOUT_HINT = {
   pips:    'One row per axis — W→E, N→S, B→A — with the slot\'s own position filled in. A picture rather than a word, so it survives being read at a glance or upside down.',
 };
 
+/* Which way the axes are labelled. 'plain' is a bare letter at each end, turned to
+   face you: no arrow and no box. Open space always uses it, since its axes are
+   already drawn and an arrow would lie on top of each one. */
+const gizmoStyle = () => (cfg.gizmo !== 'off' && openSpaceOn()) ? 'plain' : cfg.gizmo;
+
 function buildGizmo() {
   gizmoEl.innerHTML = '';
   const cubeSize = gridCube.clientWidth || 240;
-  const HEAD = cubeSize * 0.10, BADGE = 26;
+  const plain = gizmoStyle() === 'plain';
+  /* No arrowhead to clear in plain style; the letter sits a little past the end. */
+  const HEAD = plain ? cubeSize * 0.04 : cubeSize * 0.10, BADGE = 26;
 
   /* How far one cube unit travels on screen along each axis at the solved static
      view. The angle that best separates the slots foreshortens the depth axis to
@@ -478,6 +678,8 @@ function buildGizmo() {
     proj = { x: Math.hypot(cb, sa * sb), y: Math.abs(ca), z: Math.hypot(sb, sa * cb) };
   }
   const armLength = ax => {
+    /* Open space: just past the outermost places, on the axis that is drawn. */
+    if (openSpaceOn() && state.latticePitch) return state.latticePitch * (((state.latticeDim || 5) - 1) / 2 + 0.75);
     if (!proj) return cubeSize * 0.62;
     const k = ax.vec[0] ? 'x' : ax.vec[1] ? 'y' : 'z';
     /* Puts every badge at the same screen radius, clear of the lattice's half-extent.
@@ -499,7 +701,7 @@ function buildGizmo() {
     arm.style.transform = AXIS_ORIENT[ax.id];   // local +X now points along this axis
 
     /* Shaft: two planes crossed at 90° about the arm, so it never vanishes edge-on. */
-    [0, 90].forEach(roll => {
+    if (!plain) [0, 90].forEach(roll => {
       const s = document.createElement('div');
       s.className = 'shaft';
       s.style.width = L + 'px';
@@ -518,19 +720,49 @@ function buildGizmo() {
       arm.appendChild(h);
     });
 
-    const badge = document.createElement('div');
-    badge.className = 'badge';
-    badge.style.width = badge.style.height = BADGE + 'px';
-    badge.style.left = `${L + HEAD}px`;
-    badge.style.top = `${-BADGE / 2}px`;
-    badge.style.transform = invertOrient(ax.id);   // keep the letter upright
-    const faces = addFaces(badge, BADGE, 'badge-face', ax.letter);
-    faces.forEach(f => { f.style.color = ax.color; f.style.border = `1px solid ${ax.color}`; });
-    arm.appendChild(badge);
+    if (plain) {
+      /* One flat letter. Turned to face the screen by faceTags(), which undoes the
+         cube's rotation on top of the arm's; a box was only there so the letter
+         stayed readable from any angle, and facing it does that directly. */
+      const tag = document.createElement('div');
+      tag.className = 'axis-tag';
+      tag.textContent = ax.letter;
+      tag.style.color = ax.color;
+      tag.style.width = tag.style.height = BADGE + 'px';
+      tag.style.left = `${L + HEAD}px`;
+      tag.style.top = `${-BADGE / 2}px`;
+      tag.dataset.orient = invertOrient(ax.id);
+      arm.appendChild(tag);
+    } else {
+      const badge = document.createElement('div');
+      badge.className = 'badge';
+      badge.style.width = badge.style.height = BADGE + 'px';
+      badge.style.left = `${L + HEAD}px`;
+      badge.style.top = `${-BADGE / 2}px`;
+      badge.style.transform = invertOrient(ax.id);   // keep the letter upright
+      const faces = addFaces(badge, BADGE, 'badge-face', ax.letter);
+      faces.forEach(f => { f.style.color = ax.color; f.style.border = `1px solid ${ax.color}`; });
+      arm.appendChild(badge);
+    }
 
     gizmoEl.appendChild(arm);
   });
   applyGizmoMode();
+  requestAnimationFrame(faceTags);
+}
+
+/* Turn every plain letter to face the screen: back into cube space past its arm,
+   then back past the cube's own rotation. While the cube spins that rotation
+   changes every frame, so the letters are turned every frame; otherwise once. */
+let tagLoop = 0;
+function faceTags() {
+  cancelAnimationFrame(tagLoop);
+  const tags = gizmoEl.querySelectorAll('.axis-tag');
+  if (!tags.length) return;
+  const m = currentMatrix();
+  const undo = m ? m.inverse().toString() : '';
+  tags.forEach(t => { t.style.transform = `${t.dataset.orient} ${undo}`; });
+  if (cfg.rotation) tagLoop = requestAnimationFrame(faceTags);
 }
 
 function invertOrient(id) {
@@ -546,6 +778,7 @@ function applyGizmoMode() {
   const intro = gizmoEl.classList.contains('intro');
   gizmoEl.classList.toggle('hidden', cfg.gizmo === 'off' && !intro);
   gizmoEl.classList.toggle('letters-only', cfg.gizmo === 'letters');
+  gizmoEl.classList.toggle('plain', gizmoStyle() === 'plain');
   /* Redundant when buildCube set it a moment ago, but this runs on its own too. */
   document.documentElement.classList.toggle('gizmo-off', cfg.gizmo === 'off');
 }
@@ -648,10 +881,21 @@ function applyRotation() {
 
   /* The solved angle is what makes the spaced layout non-overlapping, so it has to be
      applied — the CSS default of -24°/-28° is not the solution. */
-  if (!cfg.rotation && staticView)
+  /* A camera glide in flight belongs to the view stream; a rebuild does not cut it. */
+  if (state.running && cfg.streams && cfg.streams.view && cfg.streams.view !== 'off') {
+    requestAnimationFrame(faceTags);
+    return;
+  }
+  cancelAnimationFrame(viewAnim);
+  if (!cfg.rotation && staticView) {
     cubeWrapper.style.transform = `rotateX(${staticView.ax}deg) rotateY(${staticView.ay}deg)`;
-  else
+    viewNow.pitch = staticView.ax; viewNow.yaw = staticView.ay;
+  } else {
     cubeWrapper.style.transform = '';
+    /* The stylesheet's resting angle, which is the middle view. */
+    viewNow.pitch = VIEW_PITCH[1]; viewNow.yaw = VIEW_YAW[1];
+  }
+  requestAnimationFrame(faceTags);
 }
 
 /* ============================================================
@@ -677,3 +921,40 @@ function normalise(v) {
   return m < 1e-6 ? [0, 0, 0] : [v[0]/m, v[1]/m, v[2]/m];
 }
 
+
+/*
+ * Move the camera to one of the view stream's nine viewpoints (constants.js,
+ * VIEW_YAW / VIEW_PITCH). It travels there — along the orbit, easing in and out —
+ * rather than cutting: a camera in a space does not teleport, and the way it
+ * travels is what the relational answer is about. Half the interval, as 3D Hyper
+ * N-back spends two of its three seconds, held between a quarter second and 1.6.
+ * The trial's matrix is the view it arrives at (viewMatrix), not wherever the
+ * camera happens to be when the stimulus is drawn.
+ */
+const viewNow = { pitch: VIEW_PITCH[1], yaw: VIEW_YAW[1] };   // where the camera is
+let viewAnim = 0;
+const viewTransform = (p, y) => `rotateX(${p}deg) rotateY(${y}deg)`;
+const viewTarget = i => ({ pitch: VIEW_PITCH[viewPitch(i)], yaw: VIEW_YAW[viewYaw(i)] });
+const viewGlideMs = () => Math.max(250, Math.min(1600, (cfg.interval || 2500) * 0.5));
+
+function applyView(i, ms = viewGlideMs()) {
+  const to = viewTarget(i), from = { ...viewNow };
+  cancelAnimationFrame(viewAnim);
+  const t0 = performance.now();
+  const step = now => {
+    const k = ms > 0 ? Math.min(1, (now - t0) / ms) : 1;
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    viewNow.pitch = from.pitch + (to.pitch - from.pitch) * e;
+    viewNow.yaw = from.yaw + (to.yaw - from.yaw) * e;
+    cubeWrapper.style.transform = viewTransform(viewNow.pitch, viewNow.yaw);
+    faceTags();
+    if (k < 1) viewAnim = requestAnimationFrame(step);
+  };
+  viewAnim = requestAnimationFrame(step);
+}
+
+/* The rotation a trial is seen from once the camera has arrived. */
+function viewMatrix(i) {
+  const to = viewTarget(i);
+  try { return new DOMMatrixReadOnly(viewTransform(to.pitch, to.yaw)); } catch (e) { return currentMatrix(); }
+}

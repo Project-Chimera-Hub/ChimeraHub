@@ -80,6 +80,7 @@ const SELF_CONTAINED_TYPES = new Set<EnumQuestionType>([
     EnumQuestionType.Rcc8,
     EnumQuestionType.ConcaveRegions,
     EnumQuestionType.Worldlines,
+    EnumQuestionType.ComposedWorld,
 ]);
 
 export function canGenerateQuestion(
@@ -181,6 +182,14 @@ export class QuestionSettings {
 export class Settings {
     question!: Record<EnumQuestionType, QuestionSettings>;
     enabled: typeof DEFAULT_ENABLED_FLAGS;
+    /**
+     * The only names an item may use, when set.
+     *
+     * Listen builds its items from names that have recordings (LISTEN_NAMES);
+     * any other stimulus would be a word nobody can say. Never set on the
+     * player's own settings, so it is never stored.
+     */
+    spokenNames?: string[];
 
     private configSettings?: Settings;
 
@@ -236,6 +245,7 @@ export class Settings {
         this.initQuestionSettings(EnumQuestionType.Rcc8);
         this.initQuestionSettings(EnumQuestionType.ConcaveRegions);
         this.initQuestionSettings(EnumQuestionType.Worldlines);
+        this.initQuestionSettings(EnumQuestionType.ComposedWorld);
         this.initQuestionSettings(EnumQuestionType.Binary);
         this.initQuestionSettings(EnumQuestionType.Deictic);
         this.initQuestionSettings(EnumQuestionType.Transformation);

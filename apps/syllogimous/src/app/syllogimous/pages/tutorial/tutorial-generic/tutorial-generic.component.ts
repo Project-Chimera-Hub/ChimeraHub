@@ -1,5 +1,6 @@
 import { Component } from "@angular/core";
 import { ActivatedRoute } from "@angular/router";
+import { GUIDES, GuideSection } from "../../../constants/guides.constants";
 
 /**
  * Fallback tutorial.
@@ -73,17 +74,29 @@ const BLURBS: Record<string, string> = {
     template: `
         <div class="p-3">
             <h3>How to Play {{ type }}</h3>
-            <p>{{ blurb }}</p>
-            <p class="text-muted">
-                A full walkthrough for this mode has not been written yet. Use Skip
-                Tutorial to start playing.
-            </p>
+            <ng-container *ngIf="guide; else blurbOnly">
+                <details *ngFor="let s of guide; let i = index" [open]="i === 0" class="mb-2">
+                    <summary><b>{{ s.title }}</b></summary>
+                    <p *ngFor="let t of s.text" class="mb-1 mt-1">{{ t }}</p>
+                    <div *ngIf="s.example" class="small font-monospace mb-1 ps-2 border-start">
+                        <div *ngFor="let e of s.example">{{ e }}</div>
+                    </div>
+                </details>
+            </ng-container>
+            <ng-template #blurbOnly>
+                <p>{{ blurb }}</p>
+                <p class="text-muted">
+                    A full walkthrough for this mode has not been written yet. Use Skip
+                    Tutorial to start playing.
+                </p>
+            </ng-template>
         </div>
     `,
 })
 export class TutorialGenericComponent {
     type = "";
     blurb = "";
+    guide: GuideSection[] | null = null;
 
     constructor(route: ActivatedRoute) {
         // The mode name is the trailing path segment.
@@ -91,5 +104,6 @@ export class TutorialGenericComponent {
         this.type = decodeURIComponent(segments.map(s => s.path).join("/"));
         this.blurb = BLURBS[this.type]
             ?? "Read the premises, then decide whether the conclusion follows from them.";
+        this.guide = GUIDES[this.type] ?? null;
     }
 }

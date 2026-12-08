@@ -253,12 +253,27 @@ freeIn('blockLengthF',  v => freeCfg.blockLength = Math.max(5, Math.round(v)));
 freeIn('rotationSpeed', v => freeCfg.spin = Math.max(5, v));
 
 freeIn('lureRateF',     v => freeCfg.lureRate = Math.min(LURE_MAX, Math.max(LURE_MIN, v / 100)));
+$('metaPairsF').onchange = e => { freeCfg.metaPairs = e.target.checked; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
 $('metaOn').onchange  = e => { freeCfg.meta = e.target.checked; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('singleAxis').onchange = e => { freeCfg.singleAxis = e.target.checked; applyFree(); saveProgress(); };
+$('progSingleAxis').onchange = e => { progCfg.singleAxis = e.target.checked; applyProgression(); saveProgress(); };
 $('gateOn').onchange  = e => { freeCfg.gate = +e.target.value; applyFree(); updateHUD(); saveProgress(); };
+/* syncSettingsUI, because turning nesting on is what greys the lag controls out. */
+$('nestDepthF').onchange = e => { freeCfg.nest = +e.target.value; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('nestWidthF').onchange = e => { freeCfg.nestWidth = +e.target.value; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
+const frameSetting = v => v === 'turn' ? 'turn' : v === '1';
+$('nestFramesF').onchange = e => { freeCfg.nestFrames = frameSetting(e.target.value); applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('progNestOrder').onchange = e => { progCfg.nestOrder = +e.target.value; applyProgression(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('progNestFrames').onchange = e => { progCfg.nestFrames = frameSetting(e.target.value); applyProgression(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('nestMoveF').onchange = e => { freeCfg.nestMove = e.target.value === 'level' ? 'level' : 'seen'; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('progNestMove').onchange = e => { progCfg.nestMove = e.target.value === 'level' ? 'level' : 'seen'; applyProgression(); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('progNestWidth').onchange = e => { progCfg.nestWidth = +e.target.value; applyProgression(); syncSettingsUI(); updateHUD(); saveProgress(); };
 $('retroOn').onchange = e => { freeCfg.retro = +e.target.value; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
 $('varNBack').onchange = e => { freeCfg.varN = +e.target.value; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
 
 $('cubeDimension').onchange = e => { freeCfg.dim = +e.target.value; applyFree(); buildCube(cfg.dim); updateHUD(); saveProgress(); };
+$('openSpaceF').onchange = e => { freeCfg.openSpace = e.target.checked; applyFree(); buildCube(cfg.dim); syncSettingsUI(); updateHUD(); saveProgress(); };
+$('everyAxisF').onchange = e => { freeCfg.everyAxis = e.target.checked; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
 /* syncSettingsUI, because rotation is what decides whether the second frame of a
    meta block asks anything of its own — and the hint that says so is in this panel. */
 $('rotationOn').onchange    = e => { freeCfg.rotation = e.target.checked; applyFree(); syncSettingsUI(); updateHUD(); saveProgress(); };
@@ -285,6 +300,15 @@ document.querySelectorAll('#progCoordAxes input[data-coord]').forEach(box => {
 });
 $('progMagnitudeCap').onchange = e => { progCfg.magnitudeCap = Number(e.target.value); applyProgression(); updateHUD(); saveProgress(); };
 $('progPitchLoudness').onchange = e => { progCfg.pitchLoudness = e.target.checked; applyProgression(); saveProgress(); };
+$('progGlyphRel').onchange = e => {
+  progCfg.glyphRel = e.target.value === 'rank' ? 'rank' : 'map';
+  applyProgression(); updateHUD(); saveProgress();
+};
+$('progStreamsDefault').onclick = () => {
+  progCfg.streams = null;
+  applyProgression(); updateHUD(); saveProgress();
+  renderProgStreamRows(); renderLadderState();
+};
 $('pitchLoudness').onchange = e => { freeCfg.pitchLoudness = e.target.checked; applyFree(); saveProgress(); };
 /* `oninput` for the label, `onchange` for the audition: a drag across the range
    would otherwise start nine overlapping scales. */
@@ -330,6 +354,7 @@ $('spinPath').onchange  = e => {
 };
 $('cellVis').onchange   = e => { cfg.cellVis = e.target.value; applyCellVis(); saveProgress(); };
 $('cellFill').onchange  = e => { cfg.cellFill = e.target.value; applyCellVis(); saveProgress(); };
+$('componentLines').onchange = e => { cfg.componentLines = e.target.checked; applyComponentLines(); saveProgress(); };
 $('slotReadout').onchange = e => {
   cfg.slotReadout = e.target.value;
   applyCellVis();
@@ -344,6 +369,11 @@ $('dailyGoal').oninput = e => {
   cfg.dailyGoal = Math.max(0, +e.target.value || 0);
   renderDailyTimer(); saveProgress();
 };
+$('hideTimer').onchange = e => { cfg.hideTimer = e.target.checked; renderDailyTimer(); saveProgress(); };
+$('depthView').onchange = e => { cfg.depthView = e.target.value; applyDepthView(); if (openSpaceOn()) buildCube(cfg.dim); saveProgress(); };
+$('controlsMode').onchange = e => { cfg.controls = e.target.value; applyControlsMode(); saveProgress(); };
+$('hideHud').onchange = e => { cfg.hideHud = e.target.checked; document.body.classList.toggle('hide-hud', cfg.hideHud); saveProgress(); };
+$('hideAccuracy').onchange = e => { cfg.hideAccuracy = e.target.checked; updateHUD(); saveProgress(); };
 $('moveTraceOn').onchange = e => { cfg.moveTrace = e.target.checked; saveProgress(); };
 $('autoAdvance').onchange = e => { cfg.autoAdvance = +e.target.value || 0; saveProgress(); };
 $('buzzer').onchange = e => {
@@ -370,7 +400,7 @@ $('cubeSize').oninput = e => {
      new pixel width or the spaced solve is scaled to the old one. */
   buildCube(cfg.dim);
   const cur = state.history[state.history.length - 1];
-  if (state.running && cur) state.cells[cur.cellIdx].el.classList.add('active');
+  if (state.running && cur) relightCurrent(cur);
   saveProgress();
 };
 
@@ -380,7 +410,7 @@ $('cubeLayout').onchange = e => {
   applyGizmoMode();
   /* A layout change mid-block would strand the lit cell on a destroyed element. */
   const cur = state.history[state.history.length - 1];
-  if (state.running && cur) state.cells[cur.cellIdx].el.classList.add('active');
+  if (state.running && cur) relightCurrent(cur);
   $('layoutHint').textContent = LAYOUT_HINT[cfg.layout] || '';
   updateHUD(); saveProgress();
 };
@@ -392,6 +422,8 @@ $('startBtn').onclick = () => {
   else startBlock();
 };
 $('stopBtn').onclick = () => stopBlock(false);
+/* Compact controls: one button, the same two actions by whether a block runs. */
+$('miniRun').onclick = () => (state.running ? $('stopBtn') : $('startBtn')).click();
 
 /* What each shortcut actually does. The guards are the point: Start must not be able
    to restart a block that is already running, and Pause must not fire when there is

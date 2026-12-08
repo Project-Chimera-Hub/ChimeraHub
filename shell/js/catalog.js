@@ -124,7 +124,7 @@ var CATALOG = {
       what: "Relations between spoken numbers, places and pitches, by ear, no input" },
     { id: "relations", name: "Relation Algebra", path: "relations/", colour: "#d2a8ff",
       categories: ["rrt", "spatial"], counted: true,
-      what: "Nested relations in seven materials, and routes on a cube" },
+      what: "Nested relations in seven materials, routes on a cube, glued spaces" },
     /* The originals, imported for the beginner's shelf: 4skinSkywalker's
        Syllogimous v4 (CC BY-NC 3.0) and soamsy's Quad Box (MIT). */
     { id: "syllogimous-v4", name: "Syllogimous v4", path: "more/syllogimous-v4/", colour: "#e3b341",

@@ -5,7 +5,7 @@
    of the cube. Auto margins collapse instead of overflowing. */
 .scene {
   position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: flex-start; perspective: 1400px;
+  align-items: center; justify-content: flex-start;
   padding: 54px 0 18px; overflow-y: auto; overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
 }
@@ -37,7 +37,15 @@
   /* Anchors the lag ghost. Everything else in here is inside .cube-wrapper,
      which is transformed and so was already its own containing block. */
   position: relative;
+  /* Perspective lives here, on the cube's own parent. It used to be on .scene,
+     but `perspective` only reaches an element's direct children, and the stage
+     in between is flat, so the cube was always drawn orthographically: the back
+     edges as long as the front ones. Scaled with the cube, so a larger cube
+     keeps the same amount of foreshortening rather than flattening out. */
+  perspective: calc(var(--cube-size) * var(--persp-k, 3.2));
 }
+body.depth-flat .cube-stage { perspective: none; }
+body.depth-strong .cube-stage { --persp-k: 1.7; }
 .cube-wrapper {
   /* flex:none, or the cap above would come out of the cube rather than out of
      the margin: a flex item shrinks to fit its container by default. */
@@ -278,8 +286,12 @@
 
    The flash replays on every trial, including one that drew the same lag again
    — otherwise a repeat is indistinguishable from last trial's cue simply still
-   being there. Opacity runs to 1 rather than past it, because the alpha that
-   makes this recessive is in the colour, not in the element. */
+   being there.
+
+   And the whole element at 60% on top of that, halo and all, so the lattice
+   shows through every mark — the lag number, the nesting's brackets and the
+   axis an opener names alike. The colours below keep the marks' order of
+   strength; this sets how strong all of them are. */
 .lag-ghost {
   display: none;
   position: absolute; left: 50%; top: 50%;
@@ -293,12 +305,13 @@
   color: rgba(214, 220, 232, .38);
   color: color-mix(in srgb, var(--text, #e6ebff) 40%, transparent);
   text-shadow: 0 0 14px rgba(0, 0, 0, .85), 0 0 4px rgba(0, 0, 0, .7);
+  opacity: .6;
   pointer-events: none; user-select: none; -webkit-user-select: none;
 }
 .lag-ghost.show { display: block; animation: lag-ghost .34s ease-out; }
 @keyframes lag-ghost {
-  from { transform: translate(-50%, -50%) scale(.94); opacity: .3; }
-  to   { transform: translate(-50%, -50%) scale(1);   opacity: 1; }
+  from { transform: translate(-50%, -50%) scale(.94); opacity: .18; }
+  to   { transform: translate(-50%, -50%) scale(1);   opacity: .6; }
 }
 
 /* ---------- MOVE ARROW ----------
@@ -355,3 +368,52 @@
 /* Gentle, and only ever up for one trial after a mistake — enough to be found
    without becoming something you have to work to ignore. */
 @keyframes move-arrow-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .58; } }
+
+/* ---------- NESTED LEVELS ----------
+   The lag ghost doing a second job: which way the nesting just went. In and out
+   are the two marks that change which earlier item this one is held against, and
+   missing one costs every level below it, so they are tinted and stronger than
+   the lag number is; the continuing dot stays as quiet as the number. In and out
+   are told apart by the bracket first and the colour second, so the colour is
+   help rather than the only signal. */
+.lag-ghost.nest-in  { color: rgba(77, 171, 247, .62); }
+.lag-ghost.nest-out { color: rgba(255, 146, 43, .66); }
+/* The side-branch switch: a third hue, and a bar rather than a bracket. */
+.lag-ghost.nest-switch { color: rgba(105, 219, 124, .66); }
+.lag-ghost .mirror { font-size: .38em; vertical-align: middle; margin-left: .08em; letter-spacing: .02em; }
+
+/* Open space: no lattice at all, only the lit place and the coordinate axes. */
+.open-space .cell:not(.active) { visibility: hidden; }
+/* Pairs mode: where the move started, as an outline beside the lit end. Shown
+   whatever else hides the empty places. */
+.cell.from .cell-face {
+  background: none !important;
+  border: 2px dashed var(--cell-active-solid, #7ad7ff) !important;
+  box-shadow: none !important;
+}
+.open-space .cell.from, .vis-solo .cell.from, .vis-rails .cell.from { visibility: visible; }
+.axis-lines { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+.axis-line { position: absolute; top: calc(50% - 1px); height: 2px; opacity: .75; }
+.axis-tick { position: absolute; top: calc(50% - .5px); height: 1px; background: var(--muted, #8a9a93); opacity: .8; }
+
+/* Open space fills the screen (geometry.js, buildCube): the stage is the whole
+   viewport, under the HUD and the answer keys, and the perspective is set off the
+   screen's short side so near places come out visibly bigger than far ones. */
+:root.open-space-view .cube-stage {
+  /* The free area: down to the answer keys (--open-bottom, set by openSpaceFit). */
+  position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--open-bottom, 0px));
+  max-width: none; max-height: none;
+  margin: 0; z-index: 0; pointer-events: none;
+  perspective: calc(min(100vw, 100vh) * var(--open-persp, 1.5));
+}
+body.depth-strong .cube-stage { --open-persp: .9; }
+:root.open-space-view body.depth-flat .cube-stage { perspective: none; }
+:root.open-space-view .cube-wrapper { width: min(100vw, 100vh); height: min(100vw, 100vh); }
+:root.open-space-view .dock { margin-top: auto; margin-bottom: 0; }
+
+/* Component lines (geometry.js): grey, from the middle to the lit place, one axis
+   at a time. Only while a place is lit, and only with the setting on. */
+.components { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; display: none; }
+.components-on.components-shown .components { display: block; }
+.component { position: absolute; top: calc(50% - 1px); height: 2px; background: rgba(176, 184, 192, .72); }
+

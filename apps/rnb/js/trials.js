@@ -47,7 +47,7 @@ function readoutHTML(cellIdx, cellW) {
   if (!mode || mode === 'off') return '';
   const c = state.cells[cellIdx];
   if (!c) return '';
-  const dim = cfg.dim, off = (dim - 1) / 2;
+  const dim = latticeDim(), off = (dim - 1) / 2;
   /* Sized off the cell it is printed on, divided by roughly how many characters
      wide the form is, and clamped: a 4-cube's slots are small enough to need the
      floor, and a scaled-up 3-cube big enough to need the ceiling. */
@@ -115,9 +115,11 @@ function renderTrial(t) {
   state.stimShown = true;
   const cell = state.cells[t.cellIdx];
   cell.el.classList.add('active');
+  /* Pairs mode: a move is a vector of its own, so where it started is drawn too. */
+  if (t.fromIdx != null) state.cells[t.fromIdx].el.classList.add('from');
   if (t.gate === 'compare') cell.el.classList.add('gate-closed');
   $('gateBanner').classList.toggle('show', t.gate === 'compare');
-  positionGuides(t.cellIdx);
+  positionGuides(t.cellIdx, t.fromIdx);
   const faces = cell.el.querySelectorAll('.cell-face');
 
   const glyphChar = t.glyphSet != null ? GLYPH_SETS[GLYPH_SET_KEYS[t.glyphSet]][t.glyphIdx]
@@ -127,7 +129,7 @@ function renderTrial(t) {
      cells small enough that the largest size plus a quantity row overflows the face.
      Scale the whole ladder rather than clamping it — clamping would collapse adjacent
      size levels into each other and make the size judgement unanswerable. */
-  const cellPx = (gridCube.clientWidth || 240) / cfg.dim;
+  const cellPx = latticePitch();
   const maxFont = (cellPx - 4) / (t.quantity != null ? 1.4 : 1.1);
   const sizePool = poolFor('size');
   const scale = Math.min(1, maxFont / sizePool[sizePool.length - 1]);
@@ -160,7 +162,10 @@ function renderTrial(t) {
   if (t.pitch != null || t.timbre != null || (t.pan != null && t.letter == null))
     playTone(t);
   if (t.letter != null) playLetter(t);
-  t.matrix = currentMatrix();
+  /* The camera sets off for the trial's viewpoint, and the screen frame is answered
+     in the view it arrives at. */
+  if (t.view != null) applyView(t.view);
+  t.matrix = t.view != null ? viewMatrix(t.view) : currentMatrix();
 }
 
 /* Repaint the lit slot from the colour stream by overriding the same variables the
@@ -202,8 +207,26 @@ function litColour(face, hex) {
    instruction rather than as last trial's cue still sitting there. */
 function showLagCue(t) {
   const el = $('lagGhost');
-  if (!cfg.varN || t.n == null) { el.classList.remove('show'); return; }
-  el.textContent = t.n;
+  /* Nested levels use the same place for the same job: what the instruction
+     for THIS item is. There it is which way the nesting just went, and it is
+     shown on every item, because the mark is the only thing that says which
+     earlier item this one is to be held against. */
+  /* An opener under frames names the axis it mirrors: the only place it is said,
+     so it has to be held from here until the level closes. */
+  const mark = t.nest ? NEST_MARK[t.nest] : '';
+  const mirror = t.mirror != null ? MIRROR_NAME[t.mirror] : t.turn != null ? TURN_NAME[t.turn] : '';
+  el.classList.toggle('nest-in', t.nest === 'in');
+  el.classList.toggle('nest-out', t.nest === 'out');
+  el.classList.toggle('nest-stay', t.nest === 'stay');
+  el.classList.toggle('nest-switch', t.nest === 'switch');
+  if (!mark && !mirror && (!cfg.varN || t.n == null)) { el.classList.remove('show'); return; }
+  el.textContent = mark || (mirror ? '' : t.n);
+  /* Smaller than the bracket: at its size the three letters covered the cube. */
+  if (mirror) {
+    const m = document.createElement('span');
+    m.className = 'mirror'; m.textContent = mirror;
+    el.appendChild(m);
+  }
   el.classList.remove('show');
   void el.offsetWidth;                 // reflow, or the animation never replays
   el.classList.add('show');
@@ -211,11 +234,18 @@ function showLagCue(t) {
 
 const hideLagCue = () => $('lagGhost').classList.remove('show');
 
+/* After the lattice is rebuilt mid-trial: the lit place again, and the move's start. */
+function relightCurrent(t) {
+  state.cells[t.cellIdx].el.classList.add('active');
+  if (t.fromIdx != null) state.cells[t.fromIdx].el.classList.add('from');
+}
+
 function clearCells() {
   state.stimShown = false;
+  gridCube.classList.remove('components-shown');
   $('gateBanner').classList.remove('show');
   state.cells.forEach(c => {
-    c.el.classList.remove('active', 'gate-closed');
+    c.el.classList.remove('active', 'gate-closed', 'from');
     c.el.querySelectorAll('.cell-face').forEach(f => {
       f.style.background = ''; f.innerHTML = '';
       LIT_VARS.forEach(k => f.style.removeProperty(k));

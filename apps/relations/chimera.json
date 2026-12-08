@@ -1,7 +1,7 @@
 {
   "id": "relations",
   "name": "Relation Algebra",
-  "what": "Nested relations in seven materials, and routes on a cube",
+  "what": "Nested relations in seven materials, routes on a cube, glued spaces",
   "categories": ["rrt", "spatial"],
   "unit": "level",
   "license": "MIT",

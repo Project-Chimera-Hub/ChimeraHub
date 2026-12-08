@@ -30,7 +30,13 @@
   deliberate exception, because a verdict alone is one bit and the item that
   earned it took a minute to read.
 -->
-<div class="review" *ngIf="game.review.length">
+<!--
+  Scrolls, because it can be taller than the screen: a Composed World review on
+  a phone ran off both ends, and Continue with it, and nothing could bring it
+  back — the player was stuck on a panel they could not leave. `overflow-auto`
+  is Bootstrap's, since this stylesheet is at its budget.
+-->
+<div class="review overflow-auto" *ngIf="game.review.length">
     <div class="review__title">How it follows</div>
     <div class="review__note" *ngIf="game.reviewNote">{{ game.reviewNote }}</div>
     <ol class="review__steps">
@@ -375,6 +381,24 @@
         </div>
 
         <!--
+          Hints, on request and one at a time: the method, what to look at,
+          then the first result, never the step that decides the answer. Only
+          items that carry them show the button (Composed World). Outside both
+          view containers, like the builder, so every answer mode shows them.
+        -->
+        <!-- Sized inline: game.component.css is at its budget. -->
+        <div class="mt-2" style="font-size: .8rem; line-height: 1.45;" *ngIf="game.question.hints?.length">
+            <div class="mb-1" *ngFor="let h of game.question.hints.slice(0, game.question.hintsShown); let i = index">
+                <span class="text-muted">Hint {{ i + 1 }}.&nbsp;</span><span [innerHTML]="h"></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    *ngIf="game.question.hintsShown < game.question.hints.length"
+                    (click)="game.showHint()">
+                Hint {{ game.question.hintsShown + 1 }} of {{ game.question.hints.length }}
+            </button>
+        </div>
+
+        <!--
           The builder sits outside both view containers. It is the answer, not
           the material, so it belongs with the answer controls — and inside the
           all-at-once container it was `d-none` in carousel mode, which left
@@ -386,7 +410,8 @@
 
         <div *ngIf="game.question.answerMode === 'construct' && builderReady" class="build">
             <div class="build__head">
-                <span class="small text-muted">State the relation</span>
+                <!-- A staged item's build says what is being built. -->
+                <span class="small text-muted" [innerHTML]="game.question.choicePrompt || 'State the relation'"></span>
                 <span class="build__left" [class.is-done]="constructComplete">{{ slotsLeft }}</span>
             </div>
             <div class="build__claim" *ngFor="let claim of game.question.construct; let ci = index">

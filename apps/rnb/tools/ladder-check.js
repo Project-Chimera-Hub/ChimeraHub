@@ -24,8 +24,8 @@ const ROOT = path.join(__dirname, '..');
 
 const ctx = vm.createContext({ console, Math, Array, Object, JSON });
 // Only what ladder.js reaches for.
-vm.runInContext('var TUNE_DEFAULTS = { targetAccuracy: 0.40 };', ctx);
-vm.runInContext('var tune = { startInterval: 5000, targetInterval: 3000, maxInterval: 6500, nMax: 3, targetAccuracy: 0.40 };', ctx);
+vm.runInContext('var TUNE_DEFAULTS = { targetAccuracy: 0.70 };', ctx);
+vm.runInContext('var tune = { startInterval: 5000, targetInterval: 3000, maxInterval: 6500, nMax: 3, targetAccuracy: 0.70 };', ctx);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ladder.js'), 'utf8'), ctx);
 const g = k => vm.runInContext(k, ctx);
 const set = (k, v) => vm.runInContext(`tune.targetAccuracy = ${v};`, ctx);
@@ -41,37 +41,6 @@ ok('the band brackets the target',
    near(g('demoteAt()'), g('targetAccuracy()') - 0.10, 1e-9),
    `target=${g('targetAccuracy()')} advance=${g('advanceAt()')} demote=${g('demoteAt()')}`);
 
-/*
- * The scale the band has to live on -- the bug this file exists to keep out.
- *
- * `streamScore` maps "never pressed" to 0 and perfect to 1, and for the
- * relational position stream the never-press rate is 2/3 by construction: three
- * axis judgments per interval, one of them non-empty for an axis-aligned move.
- * So a raw accuracy `a` scores (a - 2/3) / (1/3), and a band chosen as though
- * the score were a raw accuracy is a band nobody can sit inside. At the original
- * 0.85 / 0.70 a player answering 85% of judgments exactly right scored 55% and
- * was told to ease off on every block.
- *
- * Written as a reachability check rather than as fixed numbers, so it keeps
- * meaning the same thing if the target is retuned again.
- */
-const POSITION_CHANCE = 2 / 3;
-const corrected = a => (a - POSITION_CHANCE) / (1 - POSITION_CHANCE);
-const rawFor = s => POSITION_CHANCE + s * (1 - POSITION_CHANCE);
-
-const holdLo = rawFor(g('demoteAt()')), holdHi = rawFor(g('advanceAt()'));
-console.log(`   hold band is ${(holdLo * 100).toFixed(0)}%-${(holdHi * 100).toFixed(0)}%`
-  + ` of judgments answered exactly right (target ${(rawFor(g('targetAccuracy()')) * 100).toFixed(0)}%)`);
-
-ok('a player at the target scores inside the hold band',
-   corrected(rawFor(g('targetAccuracy()'))) > g('demoteAt()') &&
-   corrected(rawFor(g('targetAccuracy()'))) < g('advanceAt()'));
-ok('the hold band sits where a human can actually play',
-   holdLo >= 0.60 && holdHi <= 0.95,
-   `${(holdLo * 100).toFixed(0)}%-${(holdHi * 100).toFixed(0)}% raw is not a band anyone sits in`);
-ok('easing off means genuinely below target, not merely imperfect',
-   holdLo > POSITION_CHANCE + 0.02 && holdLo < 0.85,
-   `eases off below ${(holdLo * 100).toFixed(0)}% raw`);
 
 // 2. The grid parameter IS the threshold, at any target.
 let curveOk = true, band = [];
@@ -278,7 +247,7 @@ const createSampler = require(path.join(ROOT, 'js/model.js'));
    so `geo.dimCount` is undefined however plainly constants.js declares it. */
 const SAMPLER_ENV = ['cfg', 'state', 'STREAM_KEYS', 'TARGET_RATE', 'META_SHARE',
   'META_FLOOR', 'PANS', 'LETTER_KEYS', 'GLYPH_SET_KEYS', 'dimCount',
-  'magnitudeCap', 'coordAxes', 'poolFor', 'voiceSet'];
+  'magnitudeCap', 'coordAxes', 'poolFor', 'voiceSet', 'crossRef', 'crossUp'];
 const M = createSampler(Object.fromEntries(SAMPLER_ENV.map(n =>
   [n, vm.runInContext(`typeof ${n} === 'undefined' ? undefined : ${n}`, geo)])));
 
@@ -289,6 +258,133 @@ const M = createSampler(Object.fromEntries(SAMPLER_ENV.map(n =>
 Object.assign(geo, M);
 
 const g4 = k => vm.runInContext(k, geo);
+
+/*
+ * The scale the band has to live on.
+ *
+ * `streamScore` maps the best constant answer to 0 and perfect to 1, so what a
+ * target means in judgments answered exactly right depends on chance, and chance
+ * is MEASURED here by running the real sampler, not assumed. This check used to
+ * hard-code 2/3 as the "press nothing" rate of the position stream; moves are
+ * drawn over free cells, so it is about 1/3, and the 0.40 default that number
+ * justified meant about 60% right rather than the intended 80%.
+ */
+function longRunChance(setup, trials) {
+  vm.runInContext(setup, geo);
+  geo.state.chain = []; geo.state.metaDrawn = null;
+  const sigs = {}, chain = []; let total = 0;
+  for (let i = 0; i < trials; i++) {
+    const t = M.sampleTrial();
+    const partner = chain[chain.length - (t.n || geo.cfg.n)];
+    if (partner) {
+      const extra = geo.cfg.meta ? { metaPrev: partner.pair } : null;
+      geo.buildJudgments(partner, t, extra).filter(j => j.stream === 'position').forEach(j => {
+        const sg = j.correct.slice().sort().join('|'); sigs[sg] = (sigs[sg] || 0) + 1; total++;
+      });
+      t.pair = [partner, t];
+    }
+    chain.push(t); geo.state.chain.push(t);
+  }
+  return { chance: Math.max(...Object.values(sigs)) / total, sigs, total };
+}
+const plain = "Object.assign(cfg, { coordAxes: [], magnitudeCap: 2, n: 2, lureRate: 0.2, varN: 0, retro: 0, gate: 0, frame: 'cube', streams: { position: 'relational' } });";
+const firstOrder = longRunChance(plain + 'cfg.meta = false;', 12000);
+const secondOrder = longRunChance(plain + 'cfg.meta = true;', 12000);
+/* Back to the configuration the checks below were written against. */
+vm.runInContext("cfg.coordAxes = ['pitch']; cfg.magnitudeCap = 2; cfg.meta = false; cfg.streams = { position: 'relational' }; state.chain = []; state.metaDrawn = null;", geo);
+console.log(`   chance, measured: first order ${(firstOrder.chance * 100).toFixed(1)}%, second order ${(secondOrder.chance * 100).toFixed(1)}%`);
+ok('chance on first-order position is about a third, not two thirds',
+   Math.abs(firstOrder.chance - 1 / 3) < 0.03, `${firstOrder.chance.toFixed(3)}`);
+ok('the hint\'s fallback chances are the ones the sampler gives',
+   /cfg\.meta \? 0\.25 : 1 \/ 3/.test(fs.readFileSync(path.join(ROOT, 'js/settings-ui.js'), 'utf8')) &&
+   Math.abs(secondOrder.chance - 0.25) < 0.03, `${secondOrder.chance.toFixed(3)}`);
+
+const P1 = firstOrder.chance;
+const corrected = a => (a - P1) / (1 - P1);
+const rawFor = s => P1 + s * (1 - P1);
+const ta = g('TUNE_DEFAULTS.targetAccuracy');
+set('t', ta);
+const holdLo = rawFor(g('demoteAt()')), holdHi = rawFor(g('advanceAt()'));
+console.log(`   hold band is ${(holdLo * 100).toFixed(0)}%-${(holdHi * 100).toFixed(0)}%`
+  + ` of first-order judgments answered exactly right (target ${(rawFor(ta) * 100).toFixed(0)}%)`);
+ok('the default target is about 80% of first-order judgments right',
+   Math.abs(rawFor(ta) - 0.80) < 0.03, `${(rawFor(ta) * 100).toFixed(1)}%`);
+ok('a player at the target scores inside the hold band',
+   corrected(rawFor(ta)) > g('demoteAt()') && corrected(rawFor(ta)) < g('advanceAt()'));
+ok('the hold band sits where a human can actually play',
+   holdLo >= 0.60 && holdHi <= 0.95,
+   `${(holdLo * 100).toFixed(0)}%-${(holdHi * 100).toFixed(0)}% raw is not a band anyone sits in`);
+
+/*
+ * Cross-stream relations: "did the tone move the same way as the position?".
+ * The answer is read off the cells (above is up, east is right for stereo), and
+ * the sampler draws the stream's step against the position's so that same way,
+ * opposite and nothing to press each come up about a third of the time.
+ */
+{
+  vm.runInContext("cfg.coordAxes = []; cfg.meta = false; cfg.streams = { position: 'relational', pitch: 'cross', pan: 'cross', color: 'cross' };", geo);
+  const J = (a, b) => g4(`buildJudgments(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
+  const pitch = js => (js.find(j => j.stream === 'pitch') || {}).correct;
+  ok('a tone that rises as the position rises is the same way',
+     JSON.stringify(pitch(J({ cellIdx: g4('idx(1,1,0)'), pitch: 1 }, { cellIdx: g4('idx(1,1,1)'), pitch: 2 }))) === '["pitch-xsame"]');
+  ok('a tone that falls as it rises is the opposite way',
+     JSON.stringify(pitch(J({ cellIdx: g4('idx(1,1,0)'), pitch: 2 }, { cellIdx: g4('idx(1,1,1)'), pitch: 1 }))) === '["pitch-xopp"]');
+  ok('a move with no rise asks for nothing, whatever the tone did',
+     JSON.stringify(pitch(J({ cellIdx: g4('idx(0,1,1)'), pitch: 1 }, { cellIdx: g4('idx(1,1,1)'), pitch: 2 }))) === '[]');
+  const pan = js => (js.find(j => j.stream === 'pan') || {}).correct;
+  ok('stereo is compared with left and right, not up and down',
+     JSON.stringify(pan(J({ cellIdx: g4('idx(0,1,1)'), pan: 0 }, { cellIdx: g4('idx(1,1,1)'), pan: 1 }))) === '["pan-xsame"]');
+  const col = js => (js.find(j => j.stream === 'color') || {}).correct;
+  ok('warmer is up for colour, whose pool runs warm to cool',
+     JSON.stringify(col(J({ cellIdx: g4('idx(1,1,0)'), color: 2 }, { cellIdx: g4('idx(1,1,1)'), color: 1 }))) === '["color-xsame"]');
+
+  geo.state.chain = []; geo.state.metaDrawn = null;
+  const share = { same: 0, opp: 0, none: 0 }, chain = []; let n = 0;
+  for (let i = 0; i < 6000; i++) {
+    const t = M.sampleTrial();
+    const partner = chain[chain.length - (t.n || 2)];
+    if (partner) {
+      const c = pitch(geo.buildJudgments(partner, t, null));
+      if (c) { share[c[0] === 'pitch-xsame' ? 'same' : c[0] === 'pitch-xopp' ? 'opp' : 'none']++; n++; }
+    }
+    chain.push(t); geo.state.chain.push(t);
+  }
+  Object.keys(share).forEach(k => share[k] /= n);
+  console.log(`   cross answers drawn: same ${(share.same * 100).toFixed(0)}%, opposite ${(share.opp * 100).toFixed(0)}%, nothing ${(share.none * 100).toFixed(0)}%`);
+  ok('no answer owns a cross stream', Math.max(share.same, share.opp, share.none) < 0.45 &&
+     Math.min(share.same, share.opp, share.none) > 0.2, JSON.stringify(share));
+  vm.runInContext("cfg.coordAxes = ['pitch']; cfg.magnitudeCap = 2; cfg.streams = { position: 'relational' }; state.chain = []; state.metaDrawn = null;", geo);
+}
+
+/*
+ * Chance from the long run, not from the block. The commonest of four equally
+ * likely relations, counted over one block's twenty judgments, is a maximum of
+ * noisy shares and so biased upward; pooled over many blocks it is not.
+ */
+{
+  const rel = ['meta-same', 'meta-opp', 'meta-diff', ''];
+  let rs = 7; const rnd = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
+  const block = () => { const t = { total: 0, sigs: {} };
+    for (let i = 0; i < 20; i++) { const k = rel[Math.floor(rnd() * 4)]; t.sigs[k] = (t.sigs[k] || 0) + 1; t.total++; }
+    return t; };
+  const jc = vm.createContext({ console, Math, Array, Object, JSON });
+  vm.runInContext('var __store = {}; var localStorage = { getItem: function (k) { return __store[k] || null; }, setItem: function (k, v) { __store[k] = v; } };', jc);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/judgments.js'), 'utf8').replace(/^"use strict";/, ''), jc);
+  const J = { chanceOf: t => vm.runInContext('chanceOf', jc)(t), foldChanceBook: x => vm.runInContext('foldChanceBook', jc)(x) };
+  let alone = 0, pooled = 0; const B = 400;
+  for (let b = 0; b < B; b++) {
+    const t = block(); t.key = 'test';
+    alone += Math.max(...Object.values(t.sigs)) / t.total;
+    pooled += J.chanceOf(t);
+    J.foldChanceBook({ s: t });
+  }
+  alone /= B; pooled /= B;
+  console.log(`   chance of four even answers: ${(alone * 100).toFixed(1)}% block by block, ${(pooled * 100).toFixed(1)}% pooled`);
+  ok('a block\'s own commonest answer overstates chance', alone > 0.28, alone.toFixed(3));
+  ok('the pooled long-run chance does not', Math.abs(pooled - 0.25) < 0.015, pooled.toFixed(3));
+  ok('a tally with no history is scored on its own counts, as before',
+     J.chanceOf({ total: 4, sigs: { a: 3, b: 1 } }) === 0.75);
+}
 
 /*
  * A coordinate step is a direction like any other, and it borrows the stream's
@@ -1288,7 +1384,7 @@ ok('the readout names all three axes',
  */
 const lad = vm.createContext({ console, Math, Array, Object, JSON });
 vm.runInContext(`
-  var TUNE_DEFAULTS = { targetAccuracy: 0.40 };
+  var TUNE_DEFAULTS = { targetAccuracy: 0.70 };
   var tune = { startInterval: 5000, targetInterval: 3000, maxInterval: 6500,
                nMax: 3, nAfterStimulus: 2, spinStart: 100, spinEnd: 20, spinStep: 10,
                targetAccuracy: 0.40, adapt: 'bayes' };
@@ -1506,6 +1602,63 @@ ok('converting a stream into an axis is a step up, not sideways',
    load({ meta: true, streams: { position: 'relational', pitch: 'identity' } }) <
    load({ meta: true, streams: { position: 'relational' }, coordAxes: ['pitch'] }),
    'the axis digit would lower Load, so the ladder would climb into an easier block');
+
+/* The ladder's stimuli, as chosen in Progression. Untouched it has to be the old
+   fixed list exactly, so nobody's rung changes meaning without a choice being made;
+   chosen, it keeps the order, never lets position go, and is what the stimulus
+   digit counts through. */
+vm.runInContext('var progCfg = { streams: null };', ctx);
+vm.runInContext('Object.assign(tune, { spinStart: 100, spinEnd: 20, spinStep: 10, nAfterStimulus: 2 });', ctx);
+ok('with nothing chosen the ladder climbs the stimuli it always climbed',
+   g('progStreams() === PROG_STREAMS'));
+const chosen = g(`JSON.stringify(progStreams({ position: 'off', pitch: 'off', glyph: 'relational', size: 'off', timbre: 'relational' }))`);
+/* New streams join as relations between relations, not as identity streams. */
+ok('above position the ladder brings streams in as cross-stream relations',
+   g(`PROG_STREAMS.filter(function (s) { return s.mode === 'identity'; }).map(function (s) { return s.key; }).join()`) === 'glyph' &&
+   g(`PROG_STREAMS.filter(function (s) { return s.mode === 'cross'; }).length`) === 4,
+   g('JSON.stringify(PROG_STREAMS)'));
+ok('cross is only kept for a stream that has an up and a down',
+   g(`progStreams({ glyph: 'cross', letter: 'cross' }).filter(function (s) { return s.key === 'glyph' || s.key === 'letter'; }).map(function (s) { return s.mode; }).join()`) === 'identity,identity');
+ok('the spoken letter can be chosen, and is never offered unasked',
+   g(`progStreams({ letter: 'identity' }).slice(-1)[0].key`) === 'letter' &&
+   !g(`progStreams().some(function (s) { return s.key === 'letter'; })`));
+ok('a choice keeps the order, drops what is off, and holds position relational',
+   chosen === JSON.stringify([
+     { key: 'position', mode: 'relational' }, { key: 'color', mode: 'cross' },
+     { key: 'glyph', mode: 'relational' }, { key: 'pan', mode: 'cross' },
+     { key: 'timbre', mode: 'relational' }, { key: 'quantity', mode: 'relational' },
+   ]), chosen);
+const rungs = () => g(`(function () {
+  var p = { streamCount: 1, n: 1, spinLevel: 0, axisCount: 0, capLevel: 0, interval: 5000 }, k = 0;
+  while (advanceLadder(p) && k < 5000) k++;
+  return { rungs: k, streams: p.streamCount };
+})()`);
+const full = rungs();
+vm.runInContext(`progCfg.streams = { pitch: 'off', color: 'off', pan: 'off', timbre: 'off' };`, ctx);
+const short = rungs();
+ok('the stimulus digit counts through the chosen list, and stops at its end',
+   full.streams === 8 && short.streams === 4 && short.rungs < full.rungs,
+   JSON.stringify({ full, short }));
+vm.runInContext('progCfg.streams = null;', ctx);
+
+/* The axis digit converts only what the chosen list brings in. A stream switched
+   off used to come back at the top of a quaternary ladder as an axis, after being
+   kept out of every block below it. */
+vm.runInContext('var rcTier = 4;', ctx);
+const topAxes = () => g(`(function () {
+  var p = { streamCount: 1, n: 1, spinLevel: 1, axisCount: 0, capLevel: 0, interval: 5000 }, k = 0;
+  while (advanceLadder(p) && k < 5000) k++;
+  return progAxes().slice(0, p.axisCount).join();
+})()`);
+ok('untouched, the axis digit converts all five, in order',
+   topAxes() === 'pitch,color,size,quantity,glyph', topAxes());
+vm.runInContext(`progCfg.streams = { glyph: 'off', size: 'off' };`, ctx);
+ok('a stream switched off never comes back as an axis',
+   topAxes() === 'pitch,color,quantity', topAxes());
+vm.runInContext(`progCfg.streams = { glyph: 'relational' };`, ctx);
+ok('a relational glyph is still the last axis converted',
+   topAxes() === 'pitch,color,size,quantity,glyph', topAxes());
+vm.runInContext('progCfg.streams = null; rcTier = undefined;', ctx);
 
 console.log(bad ? `\n${bad} FAILED` : '\nall checks passed');
 

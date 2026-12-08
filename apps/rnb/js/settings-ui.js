@@ -17,15 +17,66 @@ function renderStreamRows() {
         <option value="off">Off</option>
         <option value="identity">Identity</option>
         ${spec.idOnly ? '' : '<option value="relational">Relational</option>'}
+        ${CROSS_STREAMS.includes(k) ? '<option value="cross">Same way as position</option>' : ''}
+        ${spec.metaMode ? '<option value="meta">Second order</option>' : ''}
       </select>`;
     const sel = row.querySelector('select');
     /* A profile saved before this stream existed, or hand-edited, could still name a
        mode the stream cannot serve. */
     if (spec.idOnly && freeCfg.streams[k] === 'relational') freeCfg.streams[k] = 'identity';
     sel.value = freeCfg.streams[k] || 'off';
-    sel.onchange = () => { freeCfg.streams[k] = sel.value; applyFree(); updateHUD(); saveProgress(); };
+    sel.onchange = () => {
+      freeCfg.streams[k] = sel.value; applyFree(); updateHUD(); saveProgress();
+      /* The view stream switches the spin off, and the spin's checkbox has to say so. */
+      if (k === 'view') syncSettingsUI();
+    };
     wrap.appendChild(row);
   });
+}
+
+/*
+ * Progression's stimuli: the ladder's list in its order, each stream Off,
+ * Identity or Relational, the same three choices Free Play offers. Position is
+ * shown and fixed — see `progStreams`. A change lands on the ladder at once:
+ * the stimulus digit counts through the new list, and a stream count past its
+ * end comes down to it.
+ */
+function renderProgStreamRows() {
+  const wrap = $('progStreamRows');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  const chosen = {};
+  progStreams().forEach(s => { chosen[s.key] = s.mode; });
+  PROG_CHOICES.forEach(s => {
+    const spec = STREAMS[s.key];
+    const row = document.createElement('div');
+    row.className = 'stream-row';
+    row.innerHTML = `<span class="swatch" style="background:${spec.color}"></span>
+      <span class="nm">${spec.label}</span>
+      <select data-prog-stream="${s.key}">
+        <option value="off">Off</option>
+        <option value="identity">Identity</option>
+        ${spec.idOnly ? '' : '<option value="relational">Relational</option>'}
+        ${CROSS_STREAMS.includes(s.key) ? '<option value="cross">Same way as position</option>' : ''}
+      </select>`;
+    const sel = row.querySelector('select');
+    sel.value = chosen[s.key] || 'off';
+    if (s.key === 'position') sel.disabled = true;
+    sel.onchange = () => {
+      const pick = {};
+      progStreams().forEach(x => { pick[x.key] = x.mode; });
+      PROG_CHOICES.forEach(x => { if (!pick[x.key]) pick[x.key] = 'off'; });
+      pick[s.key] = sel.value;
+      progCfg.streams = pick;
+      applyProgression(); updateHUD(); saveProgress();
+      renderProgStreamRows(); renderLadderState();
+    };
+    wrap.appendChild(row);
+  });
+  const glyph = progStreams().find(x => x.key === 'glyph');
+  $('progGlyphRelGroup').style.display = glyph && glyph.mode === 'relational' ? '' : 'none';
+  $('progGlyphRel').value = progCfg.glyphRel === 'rank' ? 'rank' : 'map';
+  $('progStreamsDefault').disabled = !progCfg.streams;
 }
 
 let capturingId = null;
@@ -148,13 +199,14 @@ function renderShortcuts() {
 
 function renderLadderState() {
   const levels = spinLevels();
-  const active = PROG_STREAMS.slice(0, prog.streamCount);
+  const active = progStreams().slice(0, prog.streamCount);
   const pos = ladderPosition();
   $('ladderState').innerHTML = `
     <div><span class="k">Milestone</span><b>${pos.index}</b> of ${pos.total}</div>
     <div><span class="k">Stimuli</span><b>${active.length}</b> — ${
-      active.map(s => `${STREAMS[s.key].label}<span style="opacity:.5">·${s.mode === 'relational' ? 'rel' : 'id'}</span>`).join(', ')}</div>
-    <div><span class="k">N</span><b>${prog.n}</b></div>
+      active.map(s => `${STREAMS[s.key].label}<span style="opacity:.5">·${s.mode === 'relational' ? 'rel' : s.mode === 'cross' ? '⇈pos' : 'id'}</span>`).join(', ')}</div>
+    <div><span class="k">${nWord()}</span><b>${prog.n}</b>${nestedTier()
+      ? ' <span style="opacity:.5">levels that can be suspended at once</span>' : ''}</div>
     <div><span class="k">Rotation</span><b>${prog.spinLevel === 0 ? 'still' : levels[prog.spinLevel] + 's/turn'}</b>${
       prog.spinLevel > 0 ? ` <span style="opacity:.5">(step ${prog.spinLevel}/${levels.length - 1})</span>` : ''}</div>
     <div><span class="k">Interval</span><b>${(prog.interval / 1000).toFixed(2)}s</b>
@@ -184,19 +236,21 @@ function renderLadderState() {
 
   $('rcTier').value = String(rcTier);
   $('rcHint').textContent =
-    rcTier >= 5
-      ? 'Quinary asks the same relation twice — once against the cube, once against the screen — and a turning cube is what stops the second answer being the first one copied out. Rotation never switches off on this tier. Two bindings held at once, not one binding of five things: past the ceiling by sharing capacity rather than by deepening it.'
+    nestedTier()
+      ? 'Nested reports which way each move went, like first-order, but against the last item of its own level instead of the one N back. The stream opens and closes levels, marked ( to go in, \u00b7 to stay and ) to come out; on the way out the item is compared with one from before the whole inner episode. With two branches per level a fourth mark, |, switches to the level\u2019s other branch. The ladder\u2019s N digit is the depth here: how many levels can be waiting at once. Its own ladder, staircase and targets, and a higher target than the other tracks, because most returns are to the nearest level and a lower one would clear a depth you were not holding.'
+    : rcTier >= 5
+      ? 'Two frames asks the second-order relation twice — once against the cube, once against the screen — and a turning cube is what stops the second answer being the first one copied out. Rotation never switches off on this tier. Two judgements held at once, not a deeper one.'
     : rcTier >= 4
-      ? 'Quaternary binds two relations into one representation — Halford\'s documented adult ceiling. Its own ladder, its own staircase and its own targets, independent of the ternary track. Its ladder climbs past the last stimulus into the axes of the move itself.'
-      : 'Ternary binds two positions and the direction relating them. The standard track. Its ladder and its targets are its own — editing them leaves quaternary untouched.';
+      ? 'Second-order compares the direction you stored with the new one: same, opposite, at right angles, or at no tidy angle. With moves along one axis it can still be answered axis by axis; with diagonal moves the angle between two multi-axis moves cannot, which is the closest this trainer comes to integrating relations. Its own ladder, staircase and targets, independent of first-order.'
+      : 'First-order reports which way each move went: a two-place relation, answerable one axis at a time. The standard track. Its ladder and its targets are its own — editing them leaves second-order untouched.';
 
   /* Every section whose numbers are stored per tier is stamped with the tier they
      belong to. Without it, the same four panels showing different values depending on
      a dropdown further up reads as a bug rather than as the point. */
   document.querySelectorAll('.tier-tag').forEach(el => {
-    el.textContent = `RC ${rcTier}`;
-    el.title = `Saved separately for each relational-complexity tier. ` +
-               `You are editing the RC ${rcTier} track.`;
+    el.textContent = RC_NAMES[rcTier];
+    el.title = `Saved separately for each tier. ` +
+               `You are editing the ${RC_NAMES[rcTier]} track.`;
   });
 
   /*
@@ -208,17 +262,27 @@ function renderLadderState() {
   const ta = targetAccuracy();
   $('targetAccuracyHint').innerHTML =
     `Blocks are placed where you score about <b>${Math.round(ta * 100)}%</b>, ` +
-    `chance-corrected — 0% is never pressing, 100% is perfect. ` +
+    `chance-corrected — 0% is what always giving the commonest answer scores, 100% is perfect. ` +
     `Above <b>${Math.round(advanceAt() * 100)}%</b> speeds you up, ` +
     `below <b>${Math.round(demoteAt() * 100)}%</b> eases off. ` +
     /*
-     * The raw figure alongside it, because the corrected one is unintuitive and
-     * setting it by feel is exactly how the old 80% default came about: on a
-     * relational position stream two thirds of judgments are "press nothing",
-     * so 40% corrected is about 80% of judgments answered exactly right.
+     * The raw figure alongside it, because the corrected one is unintuitive. It is
+     * converted with the chance level measured for this configuration (the
+     * commonest answer's long-run share, see `chanceOf`), not with an assumed
+     * one: the old hint assumed two thirds of position judgments were "press
+     * nothing" when about one third are, and so promised 80% right where the
+     * default gave 60%.
      */
-    `On a relational position stream that is roughly ` +
-    `<b>${Math.round((2 / 3 + ta / 3) * 100)}%</b> of judgments answered exactly right. ` +
+    (() => {
+      const st = cfg.streams.position && cfg.streams.position !== 'off' ? 'position'
+        : Object.keys(cfg.streams).find(k => cfg.streams[k] && cfg.streams[k] !== 'off');
+      const measured = st ? longRunChance(st) : null;
+      /* Before any history: the first-order position rate the sampler gives. */
+      const c = measured != null ? measured : (cfg.meta ? 0.25 : 1 / 3);
+      return `On your ${st ? labelFor(st).toLowerCase() : 'main'} stream that is about ` +
+        `<b>${Math.round((c + ta * (1 - c)) * 100)}%</b> of judgments answered exactly right ` +
+        `(chance there is ${Math.round(c * 100)}%${measured != null ? ', measured over your blocks' : ', expected'}). `;
+    })() +
     `Aim lower for a harder, faster session; higher to consolidate.`;
 
   $('adaptHint').textContent = tune.adapt === 'bayes'
@@ -268,12 +332,12 @@ function syncSettingsUI() {
      quaternary by the ladder owning them outright. */
   $('progCoordOwned').textContent = ladderOwns
     ? 'The ladder is driving these: axis count is the digit above stream count, and ' +
-      'the furthest step is the one above that. Drop to ternary to choose them yourself.'
+      'the furthest step is the one above that. Drop to first-order to choose them yourself.'
     : '';
   $('progCoordRule').textContent = ladderOwns
     ? 'A rung has to mean the same thing each time you reach it, so at this tier the ' +
       'axes are the ladder\'s rather than yours — they are the last thing left to climb.'
-    : 'The ladder never moves these at ternary — a rung has to mean the same thing each ' +
+    : 'The ladder never moves these at first-order — a rung has to mean the same thing each ' +
       'time you reach it. Changing them changes what your recorded speed and N are about.';
   $('feedbackModeF').value = freeCfg.feedback;
   $('adaptMode').value = tune.adapt;
@@ -292,6 +356,11 @@ function syncSettingsUI() {
   $('intervalMs').value = freeCfg.interval;
   $('blockLengthF').value = freeCfg.blockLength;
   $('cubeDimension').value = freeCfg.dim;
+  $('openSpaceF').checked = !!freeCfg.openSpace;
+  $('everyAxisF').checked = freeCfg.everyAxis !== false;
+  $('everyAxisF').disabled = !freeCfg.openSpace;
+  /* Open space draws its own way; the layout only matters with it off. */
+  $('cubeLayout').disabled = openSpaceOn();
   $('letterVoice').value = cfg.letterVoice;
   $('letterVoiceHint').textContent = cfg.letterVoice === 'mix'
     ? 'A new speaker every trial. The letter is still the whole question, so the voice '
@@ -318,6 +387,8 @@ function syncSettingsUI() {
       + 'and every axis still sweeps every screen direction. Costs the exploded '
       + 'layout about half its slot size, since cells must fit the tightest moment.';
   $('rotationOn').checked = freeCfg.rotation;
+  /* The view stream turns the space itself, trial by trial. */
+  $('rotationOn').disabled = !!(freeCfg.streams.view && freeCfg.streams.view !== 'off');
   $('rotationSpeed').value = freeCfg.spin;
   syncCoordUI('coordAxes', 'magnitudeCap', 'coordCount', 'pitchLoudness', freeCfg);
   const tc = toneCount(freeCfg);
@@ -346,7 +417,7 @@ function syncSettingsUI() {
       ? 'With meta on, this picks which frame the <b>relation between the two moves</b> ' +
         'is read in — not which frame the move is reported in.'
       : freeCfg.rotation
-        ? 'Quinary: the relation between the two moves, asked once against the cube and ' +
+        ? 'Two frames: the relation between the two moves, asked once against the cube and ' +
           'once against the screen. They differ only by however far the cube turned ' +
           'between the two moves.'
         : '<b style="color:#ff922b">Turn rotation on.</b> Angles survive a rotation, so ' +
@@ -358,14 +429,49 @@ function syncSettingsUI() {
   /* The map does not exist in rank only, so neither does fixing it. */
   $('fixedGlyphMap').disabled = freeCfg.glyphRel === 'rank';
   $('metaOn').checked = !!freeCfg.meta;
+  $('singleAxis').checked = !!freeCfg.singleAxis;
+  $('metaPairsF').checked = !!freeCfg.metaPairs;
+  const pairsBlocked = !freeCfg.meta || !!nestDepth(freeCfg) || !!(freeCfg.coordAxes || []).length;
+  $('metaPairsF').disabled = pairsBlocked;
+  $('progSingleAxis').checked = !!progCfg.singleAxis;
   $('gateOn').value = String(freeCfg.gate || 0);
   $('retroOn').value = String(freeCfg.retro || 0);
-  $('retroOn').disabled = !!freeCfg.meta;
+  /* Nested levels replace the n-back rule, so everything that works on the lag
+     is shown as unavailable while they are on rather than left looking live —
+     `applyFree` has already switched each of them off. Their settings are kept,
+     and come back when nesting goes off. */
+  const nestF = nestDepth(freeCfg);
+  $('nestDepthF').value = String(nestF);
+  $('nestWidthF').value = String(freeCfg.nestWidth >= 2 ? 2 : 1);
+  $('nestWidthF').disabled = !nestF;
+  $('progNestWidth').value = String(progCfg.nestWidth >= 2 ? 2 : 1);
+  const frameVal = v => v === 'turn' ? 'turn' : v ? '1' : '0';
+  $('nestFramesF').value = frameVal(freeCfg.nestFrames);
+  /* A mirror means something only for the move's direction, cube frame. Under
+     meta-relations it makes returns relate across levels (nestCross). */
+  $('nestFramesF').disabled = !nestF || (freeCfg.streams || {}).position !== 'relational' ||
+    (freeCfg.frame || 'cube') !== 'cube';
+  $('progNestFrames').value = frameVal(progCfg.nestFrames);
+  $('progNestOrder').value = String(progCfg.nestOrder === 2 ? 2 : 1);
+  /* What a move is matters only where a move is related to another one. */
+  $('nestMoveF').value = freeCfg.nestMove === 'level' ? 'level' : 'seen';
+  $('nestMoveF').disabled = !nestF || !freeCfg.meta;
+  $('progNestMove').value = progCfg.nestMove === 'level' ? 'level' : 'seen';
+  $('progNestMove').disabled = progCfg.nestOrder !== 2;
+  $('progNestWidthRow').style.display = nestedTier() ? '' : 'none';
+  $('nestHintF').textContent = nestF
+    ? `On at depth ${nestF}${freeCfg.meta ? ', second order' + (freeCfg.nestMove === 'level' ? ', moves from the level' : '') : ''}. N, the gate, variable N ` +
+      `and the retro-cue are set aside until it is off.`
+    : '';
+  /* Pairs mode replaces N too: each move is against the one before it. */
+  $('nValue').disabled = !!nestF || (!pairsBlocked && !!freeCfg.metaPairs);
+  $('gateOn').disabled = !!nestF;
+  $('retroOn').disabled = !!freeCfg.meta || !!nestF;
   $('varNBack').value = String(freeCfg.varN || 0);
   /* Shown as unavailable rather than silently ignored: applyFree already forces the
      spread to zero under a retro-cue, and a control that keeps its setting while
      doing nothing is worse than one that says so. */
-  $('varNBack').disabled = cfg.retro > 0;
+  $('varNBack').disabled = cfg.retro > 0 || !!nestF;
   $('testerLabel').value = progress.tester || '';
   $('lureRateF').value = Math.round(freeCfg.lureRate * 100);
   $('lureVal').textContent = Math.round(freeCfg.lureRate * 100);
@@ -373,9 +479,19 @@ function syncSettingsUI() {
   $('cellVis').value = cfg.cellVis;
   $('cellFill').value = cfg.cellFill || 'solid';
   $('slotReadout').value = cfg.slotReadout || 'off';
+  $('componentLines').checked = !!cfg.componentLines;
+  $('componentLines').disabled = !openSpaceOn();
   $('cubeLayout').value = cfg.layout;
   $('layoutHint').textContent = LAYOUT_HINT[cfg.layout] || '';
   $('dailyGoal').value = cfg.dailyGoal || 0;
+  $('hideTimer').checked = !!cfg.hideTimer;
+  $('hideAccuracy').checked = !!cfg.hideAccuracy;
+  $('depthView').value = cfg.depthView || 'perspective';
+  applyDepthView();
+  $('controlsMode').value = cfg.controls || 'full';
+  applyControlsMode();
+  $('hideHud').checked = !!cfg.hideHud;
+  document.body.classList.toggle('hide-hud', !!cfg.hideHud);
   $('buzzer').checked = !!cfg.buzzer;
   $('haptics').checked = !!cfg.haptics;
   $('moveTraceOn').checked = !!cfg.moveTrace;
@@ -386,6 +502,7 @@ function syncSettingsUI() {
   applyCellVis();
 
   renderStreamRows();
+  renderProgStreamRows();
   renderLadderState();
   renderKeybinds();
   renderShortcuts();
@@ -404,7 +521,7 @@ function onConfigChanged(rebuildCube) {
 }
 
 function renderDataPanel() {
-  $('minutesToday').textContent = Math.floor(progress.dailyMinutes[today()] || 0);
+  $('minutesToday').textContent = timerHidden() ? '\u2014' : Math.floor(progress.dailyMinutes[today()] || 0);
   $('bestLoad').textContent = progress.bestLoad || 0;
   const st = $('dataStatus');
   if (!st) return;
@@ -511,6 +628,7 @@ function importJSON(text) {
     cfg.cellVis = progress.display.cellVis || cfg.cellVis;
     cfg.cellFill = progress.display.cellFill || cfg.cellFill;
     cfg.slotReadout = progress.display.slotReadout || cfg.slotReadout;
+    cfg.componentLines = !!progress.display.componentLines;
     cfg.spinPath = progress.display.spinPath || cfg.spinPath;
     cfg.voiceSet = progress.display.voiceSet || cfg.voiceSet;
   }
@@ -519,3 +637,18 @@ function importJSON(text) {
   return progress.blocks.length;
 }
 
+
+/* What sits under the cube, as body classes the stylesheet reads. */
+function applyControlsMode() {
+  const m = cfg.controls || 'full';
+  document.body.classList.toggle('hide-dock', m === 'none');
+  document.body.classList.toggle('compact-controls', m === 'compact');
+  /* Open space is fitted to the screen above the controls (openSpaceFit). */
+  if (openSpaceOn() && state.cells.length && !state.running) buildCube(cfg.dim);
+}
+
+function applyDepthView() {
+  const m = cfg.depthView || 'perspective';
+  document.body.classList.toggle('depth-flat', m === 'flat');
+  document.body.classList.toggle('depth-strong', m === 'strong');
+}

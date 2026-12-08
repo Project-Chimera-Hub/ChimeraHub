@@ -62,6 +62,12 @@ function tick() {
       t.retroK = randInt(maxK + 1);
       pair = [S[S.length - t.retroK - 2], S[S.length - t.retroK - 1]];
     }
+  } else if (t.nest) {
+    /* Nested levels: the partner is the last item of this item's own level, which
+       the sampler already settled and planted its targets against — for the same
+       reason `t.n` is read back below. An item that opens a level has none, so
+       nothing is asked of it; it is only there to be held. */
+    if (t.partner) pair = [t.partner, t];
   } else {
     /* t.n, not cfg.n: sampleTrial already committed to a lag and built the stimulus
        around it. Reading cfg.n back here would score the answer against a different
@@ -70,10 +76,8 @@ function tick() {
     if (partner) pair = [partner, t];
   }
 
-  /* Meta compares this move against the move the PARTNER made — not the move made
-     on the previous trial. At n≥2 those differ, and using the latter would score a
-     completely different question than the one being asked. */
-  const extra = pair && cfg.meta ? { metaPrev: pair[0].pair } : null;
+  /* Which moves a second-order question relates: see judgmentExtra. */
+  const extra = judgmentExtra(pair, t, C);
   state.judgments = pair ? buildJudgments(pair[0], pair[1], extra) : [];
   t.pair = pair;
 
@@ -109,7 +113,10 @@ function startBlock() {
   state.history = []; state.chain = []; state.judgments = []; state.presses.clear();
   state.trial = 0; state.scored = 0; state.tally = {};
   state.lureTally = null; state.currentTrial = null; state.cued = true;
-  state.metaDrawn = null;
+  state.metaDrawn = null; state.viewMetaDrawn = null; state.sumDrawn = null; state.pairQueue = null;
+  /* The stack of suspended levels and the returns-against-stays tally are the
+     block's, like the chain. */
+  state.nest = null; state.nestTally = null; state.frameTally = null;
   state.presses_log = []; state.stimAt = 0;
   state.tickAt = 0; state.lastSnap = null; clearTimeout(state.buzzTimer);
   state.paused = false; state.interrupted = false; state.ending = false;
@@ -236,10 +243,23 @@ function blockRecord(completed, scored) {
     /* Full config snapshot: a score is meaningless without knowing what produced it,
        and settings drift between blocks. */
     cfg: {
-      streams: { ...cfg.streams }, dim: cfg.dim, frame: cfg.frame,
+      streams: { ...cfg.streams }, dim: cfg.dim, openSpace: openSpaceOn(), everyAxis: everyAxisOn(), frame: cfg.frame,
       interval: cfg.interval, blockLength: cfg.blockLength, rotation: cfg.rotation,
       spin: cfg.spin, feedback: cfg.feedback, lureRate: cfg.lureRate,
       meta: cfg.meta, gate: cfg.gate, retro: cfg.retro, varN: cfg.varN,
+      /* Depth of nesting, or 0 for the queue: with it on, `n` is not a lag at
+         all, and a block read without this would look like 1-back. */
+      nest: nestDepth(cfg),
+      nestWidth: nestWidth(cfg),
+      nestFrames: nestFrames(cfg),
+      nestFrameKind: nestFrameKind(cfg),
+      /* Nested second order: which move was related, the jump seen or the step
+         from the level's last item. The same depth asks two different things. */
+      nestMove: nestDepth(cfg) && cfg.meta ? (nestByLevel(cfg) ? 'level' : 'seen') : undefined,
+      metaPairs: metaPairsOn(),
+      /* One-axis moves only: no oblique relation can come up, so it is a
+         different quaternary block from one with diagonals. */
+      singleAxis: !!cfg.singleAxis,
       /* How finely the tones were cut. Four notes an octave apart and twelve a
          minor third apart are not the same stream, and the difference is
          invisible in the settings snapshot without this. */
@@ -256,6 +276,7 @@ function blockRecord(completed, scored) {
          either is not the same score. */
       cellFill: cfg.cellFill,
       slotReadout: cfg.slotReadout,
+      componentLines: componentLinesOn(),
       gizmo: cfg.gizmo,
       /* Layout belongs here, not with the cosmetics: flat panels remove the depth
          ambiguity entirely, so the same score means something different. */
@@ -266,6 +287,15 @@ function blockRecord(completed, scored) {
                              hit:t.hit, miss:t.miss, fa:t.fa, cr:t.cr }])),
     rt: { n: rts.length, median, mean: rts.length
             ? Math.round(rts.reduce((a, b) => a + b, 0) / rts.length) : null },
+    /* Nested blocks: items answered exactly right out of items asked, returns
+       and stays apart. The block score pools them, and a stay is 1-back — so the
+       pooled number can sit high while every return to a deep level is missed,
+       and this is the only place that shows. */
+    ...(state.nestTally ? { nestStats: {
+      returns: state.nestTally.out.slice(), stays: state.nestTally.stay.slice() } } : {}),
+    /* Frames: judgments the mirror changed the answer of, and the rest. */
+    ...(state.frameTally ? { frameStats: {
+      framed: state.frameTally.framed.slice(), plain: state.frameTally.plain.slice() } } : {}),
     /* The posterior AFTER this block's observation — endBlock updates the staircase
        before it builds the record. Stored because the posterior is a single evolving
        distribution, not a series: without a stamp per block there is no way to
@@ -301,6 +331,7 @@ function recordAbandoned() {
   progress.blocks.push(blockRecord(false, {
     load: computeLoad(), score: blockScore(), lureScore: lureScore(),
   }));
+  foldChanceBook(state.tally);
   saveProgress();
 }
 
@@ -429,6 +460,9 @@ function endBlock() {
   const median = rts.length ? rts[rts.length >> 1] : null;
 
   progress.blocks.push(blockRecord(true, { load, score, lureScore: ls }));
+  /* Into the long-run base rates only after the record is written, so the block is
+     not counted twice in its own chance level. */
+  foldChanceBook(state.tally);
   state.ending = false;
   saveProgress();
 
@@ -447,6 +481,28 @@ function endBlock() {
 
 function computeLoad() {
   let load = 10 * cfg.n;
+  /*
+   * Nested levels. `cfg.n` is 1 there — a stay is 1-back — so the term above
+   * pays for the level you are on and this pays for each one held suspended
+   * under it. A little more than a step of N, because a suspended item is held
+   * across an episode of unknown length and has to survive the items of that
+   * episode being dropped, where a queue's item is held for a fixed count and
+   * simply falls off the end.
+   */
+  load += 12 * nestDepth(cfg);
+  /* A side branch per level is one more live item at every level and the top. */
+  if (nestWidth(cfg) > 1) load += 8 * (nestDepth(cfg) + 1);
+  /* Frames: each level holds a mirror as well as an item, and the frame is the
+     composition of all of them, applied to every answer. */
+  /* Turns cost more than mirrors: each one moves two axes, and their order counts. */
+  if (nestFrames(cfg)) load += (nestFrameKind(cfg) === 'turn' ? 14 : 10) * nestDepth(cfg);
+  /* Second order from the level's last item: a waiting level holds its place as
+     well as its move, and on the way back the move is built from that place
+     rather than seen. */
+  if (nestByLevel(cfg)) load += 6 * nestDepth(cfg);
+  /* Second order under frames: a return relates two moves read in two frames,
+     the one just closed and the one come back to, so both have to be at hand. */
+  if (nestCross(cfg)) load += 6 * nestDepth(cfg);
   /* A varying lag costs more than its mean depth: the pairing cannot be maintained
      as a rehearsal loop, so the whole recent window has to stay addressable and the
      cue has to be read and applied inside the interval. Scaled with N because the
@@ -456,8 +512,15 @@ function computeLoad() {
   STREAM_KEYS.forEach(k => {
     if (cfg.streams[k] === 'identity') load += 4;
     else if (cfg.streams[k] === 'relational') load += 9;
+    else if (cfg.streams[k] === 'cross') load += 11;
+    else if (cfg.streams[k] === 'meta') load += 13;
   });
   if (cfg.dim === 4) load += 12;
+  /* One more layer on every side: 125 places around a 3-cube, judged against
+     lines rather than a drawn lattice. */
+  if (openSpaceOn()) load += 12;
+  /* Pairs: a sum formed from two moves and held through two more. */
+  if (metaPairsOn()) load += 18;
   /*
    * A finer tone pool, on the stream that has to place it. Every note added
    * narrows the step, so both questions the stream can ask get harder: "the same
@@ -599,7 +662,7 @@ function toneRatchet() {
  */
 function ladderCoordAxes(store) {
   if (!laddersAxes()) return (coordAxes(store) || []).slice();
-  return PROG_AXES.slice(0, prog.axisCount || 0);
+  return progAxes().slice(0, prog.axisCount || 0);
 }
 
 /* Same division: chosen below quaternary, the ladder's last digit above it. */
@@ -613,7 +676,7 @@ function applyProgression() {
   /* The floor is the tier's, not zero: quinary reads the cube against the screen,
      and with a still cube those are the same frame twice. */
   prog.spinLevel = Math.min(Math.max(prog.spinLevel, minSpinLevel()), levels.length - 1);
-  prog.streamCount = Math.min(prog.streamCount, PROG_STREAMS.length);
+  prog.streamCount = Math.max(1, Math.min(prog.streamCount, progStreams().length));
   prog.axisCount = Math.min(Math.max(prog.axisCount || 0, 0), maxAxisCount());
   settleCap(prog);
   prog.capLevel = laddersAxes() && prog.capLevel ? 1 : 0;
@@ -629,7 +692,7 @@ function applyProgression() {
 
   const streams = {};
   STREAM_KEYS.forEach(k => streams[k] = 'off');
-  PROG_STREAMS.slice(0, prog.streamCount).forEach(s => streams[s.key] = s.mode);
+  progStreams().slice(0, prog.streamCount).forEach(s => streams[s.key] = s.mode);
 
   /* One assign of the whole task, from the same field list applyFree writes. Setting
      them line by line is how cfg.feedback came to be written by one mode and not the
@@ -637,11 +700,21 @@ function applyProgression() {
      wondering why your setting changed. */
   Object.assign(cfg, {
     streams,
-    n: prog.n,
+    /* On the nested track the ladder's N digit is the depth, and the lag is 1:
+       an item is compared with the last one of its own level (see NEST_TIER). */
+    n: nestedTier() ? 1 : prog.n,
+    nest: nestedTier() ? Math.min(NEST_MAX, prog.n) : 0,
+    nestWidth: nestedTier() && progCfg.nestWidth >= 2 ? 2 : 1,
+    openSpace: false,              // a Free Play setting; the ladder's places are the lattice's
+    everyAxis: true,
+    metaPairs: false,
+    nestFrames: nestedTier() && progCfg.nestFrames ? (progCfg.nestFrames === 'turn' ? 'turn' : true) : false,
+    nestMove: progCfg.nestMove === 'level' ? 'level' : 'seen',
     interval: prog.interval,
     lureRate: prog.lureRate,
     feedback: progCfg.feedback,
-    meta: rcTier >= 4,             // the tier IS the relational-complexity level
+    meta: rcTier >= 4 ||           // the tier IS the relational-complexity level
+      (nestedTier() && progCfg.nestOrder === 2),   // or, on the nested track, a setting
     /*
      * Quinary is the meta relation asked in both frames at once — see
      * `relationalComplexity`. Below it the cube frame alone, which is what every
@@ -651,7 +724,10 @@ function applyProgression() {
     /* Free Play only. Each of these changes how hard the task is, and a ladder has to
        mean the same thing at every rung — a fixed symbol map in particular makes the
        glyph stream markedly easier, which is exactly why it is opt-in. */
-    gate: 0, retro: 0, varN: 0, fixedGlyphMap: false, glyphRel: 'map',
+    gate: 0, retro: 0, varN: 0, fixedGlyphMap: false,
+    /* Which relational glyph is asked is chosen with the stimuli, before the ladder
+       is climbed, so it is the same at every rung; the block record says which. */
+    glyphRel: progCfg.glyphRel === 'rank' ? 'rank' : 'map',
     varPriority: true,
     /* Extra axes widen the space a move lives in without adding an answer, which
        is what makes quaternary at a high N carry more. Below quaternary that buys
@@ -659,6 +735,8 @@ function applyProgression() {
        is the last thing left to climb, so the ladder takes them. */
     coordAxes: ladderCoordAxes(progCfg),
     magnitudeCap: ladderMagnitudeCap(progCfg),
+    /* Quaternary's moves one axis at a time, as they were before diagonals. */
+    singleAxis: !!progCfg.singleAxis,
     pitchLoudness: !!progCfg.pitchLoudness,
     /* Earned, not chosen — see `toneRatchet`. Clamped on the way out so a record
        written before the digit existed lands on the starting pool. */
@@ -685,31 +763,57 @@ function applyProgression() {
 }
 
 function applyFree() {
+  /*
+   * Nested levels replace the n-back rule outright — the partner is found by
+   * level, not by lag — so everything that varies or bends the lag is off while
+   * they are on: there is no lag for a variable N to vary, no adjacent pair for
+   * a retro-cue to name, and no chain for a closed gate to keep an item out of.
+   */
+  const nest = nestDepth(freeCfg);
+  /* Second order works under nesting: the jump just seen is related to the jump
+     that brought the cube to the item's partner (t.visMove, see nestCommit), so a
+     return is compared with the jump that reached its level before it was
+     suspended. */
   const meta = !!freeCfg.meta;
   /* Meta and retro-cue ask incompatible questions of the same trial — meta needs a
      fixed n-back pairing to have a "previous move" at all. */
-  const retro = meta ? 0 : freeCfg.retro;
+  const retro = (meta || nest) ? 0 : freeCfg.retro;
   /* A retro trial is told which pair to report, so it has already replaced the
      n-back rule — there is no lag left for a variable one to vary. */
-  const varN = retro > 0 ? 0 : freeCfg.varN;
+  /* Pairs mode counts moves in fours from the block's first, so the lag is one and
+     nothing may bend it (see pairPlan). */
+  const pairs = meta && !nest && !(freeCfg.coordAxes || []).length && !!freeCfg.metaPairs;
+  const varN = (retro > 0 || nest || pairs) ? 0 : freeCfg.varN;
 
   Object.assign(cfg, {
     streams: { ...freeCfg.streams },
-    n: freeCfg.n,
+    n: (nest || pairs) ? 1 : freeCfg.n,
+    nest,
+    metaPairs: pairs,
+    nestWidth: nest && freeCfg.nestWidth >= 2 ? 2 : 1,
+    nestFrames: !!nest && freeCfg.nestFrames ? (freeCfg.nestFrames === 'turn' ? 'turn' : true) : false,
+    nestMove: freeCfg.nestMove === 'level' ? 'level' : 'seen',
     interval: freeCfg.interval,
     lureRate: freeCfg.lureRate,
     feedback: freeCfg.feedback,
-    meta, gate: freeCfg.gate, retro, varN,
+    meta, gate: (nest || pairs) ? 0 : freeCfg.gate, retro, varN,
     fixedGlyphMap: !!freeCfg.fixedGlyphMap,
     glyphRel: freeCfg.glyphRel === 'rank' ? 'rank' : 'map',
     varPriority: !!freeCfg.varPriority,
     dim: freeCfg.dim,
+    /* A bigger lattice around the old one, drawn as axes only, whatever the
+       cube layout says (see buildCube). */
+    openSpace: !!freeCfg.openSpace,
+    everyAxis: freeCfg.everyAxis !== false,
     coordAxes: (freeCfg.coordAxes || []).slice(),
     magnitudeCap: freeCfg.magnitudeCap === 3 ? 3 : 2,
+    singleAxis: !!freeCfg.singleAxis,
     pitchLoudness: !!freeCfg.pitchLoudness,
     toneCount: toneCount(freeCfg),
     frame: freeCfg.frame,
-    rotation: freeCfg.rotation,
+    /* A spinning space and a viewpoint that jumps each trial turn the same thing;
+       the view stream wins. */
+    rotation: freeCfg.rotation && !(freeCfg.streams.view && freeCfg.streams.view !== 'off'),
     spin: freeCfg.spin,
     blockLength: freeCfg.blockLength,
   });

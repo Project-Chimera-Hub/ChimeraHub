@@ -329,14 +329,97 @@ const glyphUsesMap = () => cfg.streams.glyph === 'relational' && !glyphRankOnly(
 /* Stamped into every block and into the export. Testers who pick the file up at
    different times will be on different snapshots, and without this you cannot tell
    which build produced which numbers. */
-const BUILD = '2026-10-11.1';
+const BUILD = '2026-11-11.1';
 
-/* ---- Relational complexity (Halford) ----
-   Difficulty defined by how many variables are bound in one representation.
-   Quaternary is the documented adult ceiling, which is why meta-relations is brutal
-   and why the ladder has a principled place to stop. A far better headline axis than
-   N, which correlates only r≈.20 with complex span. */
-const RC_NAMES = { 2: 'binary', 3: 'ternary', 4: 'quaternary', 5: 'quinary' };
+/* ---- The tiers, named for what they ask ----
+   The tiers used to be named after Halford's relational complexity (ternary,
+   quaternary, quinary) and quaternary was labelled the adult ceiling. That
+   overstated them. Halford counts the variables that must be processed together
+   AFTER chunking and after splitting a problem into serial steps, and his adult
+   ceiling came from tasks built to block both. Here the first-order judgement is
+   a two-argument relation that can be answered one axis at a time, and the
+   second-order one compares a stored direction with a new one; neither is shown
+   to need four variables bound at once. So they are named for what they ask.
+
+   The closest thing to real integration is a second-order judgement over moves
+   that combine axes (diagonals): the angle between two multi-axis moves cannot
+   be read off axis by axis. That is what the HUD says when diagonals are on.
+
+   The numbers 3, 4 and 5 stay as the tiers' keys, because the records use them. */
+const RC_NAMES = { 1: 'nested', 2: 'identity', 3: 'first-order', 4: 'second-order', 5: 'two frames' };
+
+/* ---- Nested levels ----
+   How deep the stream may nest: the most levels suspended at once, or 0 for the
+   ordinary queue. What it is and why is with the sampler, in `model.js`.
+
+   Six is a ceiling for the setting rather than a claim about anybody. Two
+   suspended tasks is where Charron & Koechlin (2010) found people starting to
+   act as if one had been forgotten, so most of the range is there to be failed
+   at — which is what a ladder needs above the rung you are on. */
+const NEST_MAX = 6;
+const nestDepth = c => Math.max(0, Math.min(NEST_MAX, Math.round((c || cfg).nest || 0)));
+
+/* The mark shown with each item: which way the nesting just went. A level's
+   continuing item gets a mark too — a blank would be indistinguishable from a
+   mark that was missed, and a missed mark costs every level below it.
+
+   Brackets, not arrows. The first version used a down and an up arrow, drawn
+   where the lag number is drawn: in the middle of the cube. An up arrow there
+   is a direction, in a task whose answers are directions, lying along the very
+   axis the North arm runs up. A bracket opens and closes a level, which is what
+   is being said, and points nowhere on the cube. */
+const NEST_MARK = { in: '(', out: ')', stay: '\u00b7', switch: '|', first: '' };
+
+/* Branches per level: 1, the line, or 2, a side branch each, reached by the
+   fourth mark, a bar, which says "the other branch, here". Not a direction
+   either, like the brackets. See the sampler, model.js. */
+const nestWidth = c => (nestDepth(c) && ((c || cfg).nestWidth | 0) >= 2 ? 2 : 1);
+
+/* Frames: each level's opener mirrors an axis, and moves inside are answered in
+   the mirrored frame (see the sampler). Only where a mirror has a meaning: the
+   move's direction, in the cube frame.
+
+   Under second order a move is read in the frame of the item it lands on, and a
+   frame can then change an answer only when the two moves related were made on
+   different levels. An item and its partner are always on one level, so in one
+   frame (over 170,000 judged items, none differed), and a mirror or turn applied
+   to both moves alike changes no angle between them. So with frames on, a
+   return is related across levels instead: to the last move of the level just
+   closed, read in that level's frame, while the return is read in the frame of
+   the level it comes back to (`nestCross`). */
+const nestFrames = c => {
+  c = c || cfg;
+  return !!(nestDepth(c) && c.nestFrames && c.streams && c.streams.position === 'relational' &&
+            (c.frame || 'cube') === 'cube');
+};
+/* Second order under frames: returns relate across levels (see above). */
+const nestCross = c => !!(nestFrames(c) && (c || cfg).meta);
+/* The axis an opener mirrors, as the mark names it: index 0 x, 1 y, 2 z. */
+const MIRROR_NAME = ['E·W', 'N·S', 'A·B'];
+
+/* Which kind of frame: 'mirror' (the first; `true` in settings saved before
+   turns existed) or 'turn'. */
+const nestFrameKind = c => (nestFrames(c) ? ((c || cfg).nestFrames === 'turn' ? 'turn' : 'mirror') : null);
+/*
+ * What a move is, under nested second order: 'seen', the jump from the item shown
+ * before, or 'level', the step from the last item of its own level.
+ *
+ * On a stay the two are the same jump. On a return they part: the seen jump comes
+ * from the inner level just closed, while the level's step starts at an item from
+ * before the whole inner episode, so it was never on screen and has to be built
+ * from a place held across it. 'seen' relates only jumps that were watched, and a
+ * waiting level holds the jump that reached it; 'level' makes it hold the place as
+ * well, and rebuild the move from it on the way back (see nestCommit, model.js).
+ */
+const nestByLevel = c => {
+  c = c || cfg;
+  return !!(nestDepth(c) && c.meta && c.nestMove === 'level');
+};
+
+/* Quarter-turns, named by what they do: "N→E" answers north as east (and east as
+   south, south as west, west as north). In the order of TURN_PAIRS in model.js;
+   tools/frame-check.js reads these names to check the two agree. */
+const TURN_NAME = ['N→E', 'N→W', 'E→A', 'E→B', 'N→A', 'N→B'];
 
 function relationalComplexity(c) {
   c = c || cfg;
@@ -347,7 +430,7 @@ function relationalComplexity(c) {
   Object.keys(c.streams).forEach(k => {
     if (k === 'position') return;
     const m = c.streams[k];
-    if (m === 'relational') rc = Math.max(rc, 3);
+    if (m === 'relational' || m === 'cross') rc = Math.max(rc, 3);
     else if (m === 'identity') rc = Math.max(rc, 2);
   });
   /*
@@ -493,6 +576,13 @@ const STREAMS = {
       { id:'s-meta-opp',  glyph:'⇄', label:'Opposite',        key:'k', color:'#ff6b6b' },
       { id:'s-meta-diff', glyph:'⤢', label:'Orthogonal',      key:'l', color:'#fcc419' },
     ],
+    /* Pairs mode: the sum of moves 1 + 2 against the sum of 3 + 4, asked after
+       move 4 beside the pair's own relation (model.js, pairPlan). */
+    metaSum: [
+      { id:'sum-same', glyph:'Σ⇉', label:'Sums the same way',    key:'i', color:'#51cf66' },
+      { id:'sum-opp',  glyph:'Σ⇄', label:'Sums opposite',        key:'k', color:'#ff6b6b' },
+      { id:'sum-orth', glyph:'Σ⤢', label:'Sums at right angles', key:'l', color:'#fcc419' },
+    ],
     /* Screen-frame twins. Separate channels so "both frames" can ask for the same
        movement twice, once per reference frame. */
     relationalScreen: [
@@ -558,17 +648,85 @@ const STREAMS = {
     identity: [{ id:'letter', glyph:'\u{1F5E3}', label:'Same', key:'j' }],
     relational: [],
   },
+  /* The viewpoint, after 3D Hyper N-back's camera: each trial the space is seen
+     from one of nine places, three across by three high (VIEW_YAW, VIEW_PITCH).
+     Identity asks whether it is the same view as N back; relational, which way
+     the viewpoint moved from there; second order (`metaMode`), how this change of
+     view relates to the change that led to the partner — the same scheme as
+     position's second order, in two dimensions. */
+  view: {
+    label: 'View', color: '#e6c86e', metaMode: true,
+    identity:   [{ id:'view', glyph:'◎', label:'Same view', key:'g' }],
+    relational: [{ id:'view-left',  glyph:'◎←', label:'Viewpoint moved left',  key:'f' },
+                 { id:'view-right', glyph:'◎→', label:'Viewpoint moved right', key:'g' },
+                 { id:'view-up',    glyph:'◎↑', label:'Viewpoint moved up',    key:'t' },
+                 { id:'view-down',  glyph:'◎↓', label:'Viewpoint moved down',  key:'b' }],
+    meta:       [{ id:'view-same', glyph:'⇉', label:'Same turn as before',       key:'r' },
+                 { id:'view-opp',  glyph:'⇄', label:'Opposite turn',             key:'f' },
+                 { id:'view-orth', glyph:'⤢', label:'Turn at right angles',      key:'v' }],
+  },
 };
+
+/* The nine viewpoints. Index = yaw + 3 × pitch; yaw 0 is the viewpoint furthest
+   left, pitch 0 the lowest. Angles are the wrapper's rotateY and rotateX: a more
+   negative rotateY turns the space's right side toward you, which is the view
+   from further right, and a more negative rotateX shows more of the top, which is
+   the view from higher up. The middle one is the usual view. */
+const VIEW_YAW = [12, -28, -68];
+const VIEW_PITCH = [4, -24, -52];
+const VIEW_COUNT = 9;
+const viewYaw = i => i % 3;
+const viewPitch = i => Math.floor(i / 3);
+/* How the viewpoint moved from view i to view j: [right, up] in steps. */
+const viewVec = (i, j) => [viewYaw(j) - viewYaw(i), viewPitch(j) - viewPitch(i)];
+/*
+ * Cross-stream relations: "did this stream change the same way as the position?"
+ *
+ * The ladder used to bring every stream after position in as an identity
+ * judgement, so its higher rungs were mostly plain multi-stream n-back with the
+ * relational part diluted. A cross stream is judged as a relation between two
+ * relations instead, as Listening Integration does: the stream's own step against
+ * the position's step on one axis of the cube, over the same n-back pair.
+ *
+ * Stereo is compared with left/right, everything else with above/below: a higher
+ * tone, a warmer colour, a brighter timbre, a bigger size or more items is "up".
+ * Same way and opposite each have a key; if either did not move in that sense
+ * the answer is to press nothing. `CROSS_REF` is the cube axis (0 = east/west,
+ * 2 = above/below) and `CROSS_UP` the stream's own "up", as a change in its
+ * index (colour's pool runs warm → cool, so warmer is a step down the index).
+ */
+const CROSS_STREAMS = ['pitch', 'color', 'pan', 'timbre', 'size', 'quantity'];
+const CROSS_REF = { pan: 0 };
+const crossRef = k => CROSS_REF[k] ?? 2;
+const CROSS_UP = { color: -1 };
+const crossUp = k => CROSS_UP[k] ?? 1;
+CROSS_STREAMS.forEach(k => {
+  const s = STREAMS[k], keys = s.relational.map(c => c.key);
+  const ref = crossRef(k) === 0 ? 'right' : 'up';
+  s.cross = [
+    { id: k + '-xsame', glyph: s.identity[0].glyph + '⇈', label: `Same way as position (${ref})`, key: keys[0] },
+    { id: k + '-xopp',  glyph: s.identity[0].glyph + '⇅', label: 'Opposite way to position', key: keys[1] },
+  ];
+});
 const STREAM_KEYS = Object.keys(STREAMS);
 
-/* Eight letters, not twenty-six, and chosen to spread across both the onset and the
-   vowel: the alphabet's own rhyme groups (B/C/D/E/G/P/T/V/Z, and A/H/J/K) would turn
-   an identity judgement into a listening test. */
-const LETTER_KEYS = ['A', 'F', 'L', 'O', 'Q', 'R', 'X', 'Y'];
+/* Eight letters, not twenty-six, chosen by how they sound in these voices rather
+   than on paper. The first set (A F L O Q R X Y) had F, L and X: "eh-f", "eh-l",
+   "eh-ks", one vowel told apart only by a faint last consonant, which synthetic
+   speech barely says — heard as one letter at three pitches.
+
+   The rule now: no two letters share a vowel unless something before it tells
+   them apart. Among the sets that keep it, this one has the largest smallest
+   distance between any two letters (MFCC, dynamic time warping, the worst of the
+   four voices): C "see", H "aitch", J "jay", O "oh", S "ess", U "you",
+   W "double-you", Y "why". Every vowel is its own, but for H and J, which differ
+   at both ends, and U and W, one syllable against three. tools/render-letters.mjs
+   renders them. */
+const LETTER_KEYS = ['C', 'H', 'J', 'O', 'S', 'U', 'W', 'Y'];
 const LETTER_VOICES = { slt: 'Female', rms: 'Male', awb: 'Male, Scottish', kal: 'Synthetic' };
 
 /* Extra scoring buckets that aren't user-configurable streams. */
-const EXTRA_LABELS = { position2: 'Position (screen)' };
+const EXTRA_LABELS = { position2: 'Position (screen)', position3: 'Pair sums' };
 const labelFor = k => (STREAMS[k] ? STREAMS[k].label : EXTRA_LABELS[k]) || k;
 const colorFor = k => (STREAMS[k] ? STREAMS[k].color : '#9ccc65');
 
@@ -581,7 +739,7 @@ const KEY_POOL = ('qwertyuiopasdfghjkl;zxcvbnm,./1234567890').split('');
 /* The meta modes belong here as much as the first-order ones: they are response
    buttons with default keys, and leaving them out meant the keybind editor could
    not see the only channels in the app that a quaternary block is answered on. */
-const CHANNEL_MODES = ['identity', 'relational', 'relationalScreen', 'meta', 'metaScreen'];
+const CHANNEL_MODES = ['identity', 'relational', 'cross', 'relationalScreen', 'meta', 'metaScreen', 'metaSum'];
 const CHANNELS = STREAM_KEYS.flatMap(k =>
   CHANNEL_MODES.flatMap(mode =>
     (STREAMS[k][mode] || []).map(c => ({ ...c, stream: k, mode }))));
@@ -601,7 +759,7 @@ function canCoOccur(a, b) {
      at a time, so a shared default key there is deliberate. */
   const pair = [a.mode, b.mode].sort().join('|');
   return a.stream === 'position' &&
-         (pair === 'relational|relationalScreen' || pair === 'meta|metaScreen');
+         (pair === 'relational|relationalScreen' || pair === 'meta|metaScreen' || pair === 'meta|metaSum');
 }
 
 let keyBinds = {};                                   // channelId -> key (persisted)
@@ -684,3 +842,36 @@ function clearActionBind(id) {
   delete actionBinds[id];                       // back to the built-in default
   buildDeck(); renderKeybinds(); renderShortcuts(); saveProgress();
 }
+
+/* Open space: the lattice one layer wider on every side, drawn only as the three
+   coordinate axes. Any cube layout: open space draws its own way (see buildCube). */
+const openSpaceOn = c => {
+  c = c || cfg;
+  return !!c.openSpace;
+};
+/* Open space moves on every axis unless turned off (model.js, everyAxis). */
+const everyAxisOn = c => {
+  c = c || cfg;
+  return openSpaceOn(c) && c.everyAxis !== false;
+};
+/* Two one-place diagonal steps are never at right angles (their dot product is
+   three ±1s, which is odd), so second order on the cube asks only same, opposite
+   or neither there — unless one axis per move is asked for, or a coordinate axis
+   brings a component that can be zero, or pairs take longer vectors. */
+const metaOrthOff = c => {
+  c = c || cfg;
+  return everyAxisOn(c) && !!c.meta && !c.singleAxis && !(c.coordAxes || []).length && !metaPairsOn(c);
+};
+/* The lattice actually built, and the distance between neighbouring places. */
+const latticeDim = () => state.latticeDim || cfg.dim;
+const latticePitch = () => state.latticePitch || ((gridCube.clientWidth || 240) / cfg.dim);
+
+/* Pairs mode (model.js, pairPlan): second order in fours — 1 with 2, 3 with 4,
+   then the sum 1 + 2 with the sum 3 + 4. Cube frame, plain N-back, and moves in
+   space only: the planner plants spatial vectors, so a property axis would add a
+   component nothing chose. */
+const metaPairsOn = c => {
+  c = c || cfg;
+  return !!(c.meta && c.metaPairs && c.streams && c.streams.position === 'relational' &&
+            !nestDepth(c) && (c.frame || 'cube') === 'cube' && !(c.coordAxes || []).length);
+};

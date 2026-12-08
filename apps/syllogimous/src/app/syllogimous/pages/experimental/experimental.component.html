@@ -2,6 +2,46 @@
 
     <h2 class="mb-1">Experimental</h2>
 
+    <app-collapsible heading="Composed World">
+        <div class="d-grid" style="gap: 0.75rem;">
+            <label class="flag">
+                <input type="checkbox" class="form-check-input" [disabled]="worldPinned"
+                       [checked]="worldOn" (change)="setWorldOn($any($event.target).checked)">
+                <span>Composed World
+                    <small class="d-block text-muted">
+                        One card in stages: which question tells what an open speaker is,
+                        then who is a knight; then, knaves' words gone, analogies to finish,
+                        to judge and to build. Unscored; counts towards the daily goal.
+                    </small>
+                    <small class="d-block text-muted" *ngIf="worldPinned">
+                        This page is the hub's Composed World trainer, so it is always on
+                        here. Size and Easy below apply to it.
+                    </small>
+                </span>
+            </label>
+
+            <div class="d-grid" style="gap: 0.35rem;" [class.is-idle]="!worldOn">
+                <label for="world-premises" class="text-muted small">Size</label>
+                <select id="world-premises" class="form-select form-select-sm"
+                        [disabled]="!worldOn" [value]="worldPremises"
+                        (change)="setWorldPremises($any($event.target).value)">
+                    <option *ngFor="let n of worldSizes; trackBy: byPremises" [value]="n.premises">{{ n.label }}</option>
+                </select>
+            </div>
+
+            <label class="flag" [class.is-idle]="!worldOn">
+                <input type="checkbox" class="form-check-input" [disabled]="!worldOn"
+                       [checked]="worldEasy" (change)="setWorldEasy($any($event.target).checked)">
+                <span>Easy
+                    <small class="d-block text-muted">
+                        Fewer axes, speakers and premises; one small world, shown
+                        whole, and only true or false.
+                    </small>
+                </span>
+            </label>
+        </div>
+    </app-collapsible>
+
 
     <app-collapsible heading="Delay line">
         <div class="d-grid" style="gap: 0.75rem;">

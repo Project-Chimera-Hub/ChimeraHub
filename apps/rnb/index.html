@@ -48,15 +48,97 @@
   <!-- ============ PROGRESSION ============ -->
   <div id="progressionPane">
     <div class="setting-group">
-      <label>Relational complexity</label>
+      <label>Tier</label>
       <select id="rcTier">
-        <option value="3">Ternary — report the direction</option>
-        <option value="4">Quaternary — relate two directions</option>
-        <option value="5">Quinary — the same relation in two frames</option>
+        <option value="3">First-order — report the direction</option>
+        <option value="4">Second-order — relate two directions</option>
+        <option value="5">Two frames — the same relation, cube and screen</option>
+        <option value="1">Nested — against the last item of its own level</option>
       </select>
       <div class="hint" id="rcHint"></div>
+      <label class="row" id="progSingleAxisRow"><input type="checkbox" id="progSingleAxis">
+        One axis per move (the old second-order moves)</label>
+      <div class="hint">Second-order and up. Every move is a step along a single axis, as
+        it was before moves could combine axes: the relation to the previous move is
+        always same, opposite or orthogonal, and there are no diagonals or oblique
+        moves to work out.</div>
+      <div id="progNestWidthRow">
+        <label>Branches per level</label>
+        <select id="progNestWidth">
+          <option value="1">One — a line of levels</option>
+          <option value="2">Two — a side branch on every level</option>
+        </select>
+        <div class="hint">Nested track. A <b>side branch</b> per level: a fourth mark, <b>|</b>, switches to the
+          other branch where you are, and the item is judged against the last item
+          of the branch that was waiting; the branch you left waits in its place.
+          The first switch on a level opens its side branch and asks nothing. Going
+          in suspends the level with both its branches, and coming out returns to
+          the one you were on. Already three live items at depth 1. A setting next to depth,
+          not a rung: the ladder climbs depth at whichever width you choose.</div>
+        <label>Order</label>
+        <select id="progNestOrder">
+          <option value="1">First — which way the move went</option>
+          <option value="2">Second — how the move relates to its level's last move</option>
+        </select>
+        <div class="hint">Nested track. At second order the jump you just saw is answered
+          same, opposite, orthogonal or none (press nothing) against the jump that brought
+          the cube to the last item of its own level, so every waiting level holds the jump
+          that reached it as well as the item.
+          With frames on, a return is related across levels instead: see Frames.</div>
+        <label>Moves</label>
+        <select id="progNestMove">
+          <option value="seen">Seen — the jump from the item shown before</option>
+          <option value="level">From the level — the step from its last item</option>
+        </select>
+        <div class="hint">Nested track, second order. <b>From the level</b> measures every
+          move from the last item of its own level, and relates it to the step that
+          brought that item there. On a return the move starts at an item from before
+          the inner episode, so it was never on screen: you hold each waiting level's
+          place as well as its move, and build the move from it on the way back.</div>
+        <label>Frames</label>
+        <select id="progNestFrames">
+          <option value="0">Off — every level reads the same</option>
+          <option value="1">Mirror — each level flips an axis for the levels inside it</option>
+          <option value="turn">Turn — each level turns a quarter, and the order counts</option>
+        </select>
+        <div class="hint">Nested track. The item that opens a level (and the block's first
+          item) names an axis, and
+          inside it a move along that axis is answered the other way round; mirrors stack
+          and closing a level drops its own. With Turn they are quarter-turns, applied
+          oldest first, so their order matters too. At second order a return is
+          related to the last move of the level just closed, read in that level's
+          frame, while the return is read in the frame of the level it comes back to.
+          Like width, a setting rather than a rung.</div>
+      </div>
     </div>
 
+    <details class="sect">
+      <summary>Stimuli</summary>
+      <div class="sect-body">
+        <div class="setting-group">
+          <div id="progStreamRows"></div>
+          <div class="hint">The streams the ladder brings in, one at a time, in this
+          order &mdash; each <b>Off</b>, <b>Identity</b> ("same as N ago?") or
+          <b>Relational</b> ("which way did it move?"). Position is always first and
+          always relational. Chosen here, the list is the same at every rung; change it
+          and the ladder carries on through the new one.</div>
+        </div>
+        <div class="setting-group" id="progGlyphRelGroup">
+          <label>Relational glyphs</label>
+          <select id="progGlyphRel">
+            <option value="map">Set map + rank</option>
+            <option value="rank">Rank only &mdash; simple</option>
+          </select>
+          <div class="hint">What a relational Glyph stream asks. <b>Set map + rank</b>:
+          four symbol sets on a 2&times;2 map; report how the symbol moved across the map
+          and whether its rank rose or fell. <b>Rank only</b>: one set per block; report
+          whether the rank went up (<b>+</b>) or down (<b>&minus;</b>).</div>
+        </div>
+        <div class="setting-group">
+          <button class="rbtn" id="progStreamsDefault" type="button" style="width:100%;padding:6px">Back to the default list</button>
+        </div>
+      </div>
+    </details>
     <details class="sect">
       <summary>Extra axes</summary>
       <div class="sect-body">
@@ -73,7 +155,7 @@
           dimensions, so every axis added is another way for two moves to be at
           right angles, and another way for two to sit at no tidy angle at all
           &mdash; the buttons stay three while the space behind them grows.
-          Quaternary is where that pays: relating two directions in a wider
+          Second-order is where that pays: relating two directions in a wider
           space carries more without asking memory to hold more.</div>
         <div class="hint"><b>Glyph</b> is the symbol on the slot read as a rank &mdash;
           1&ndash;5, A&ndash;E, &alpha;&ndash;&epsilon; or I&ndash;V, one set per block
@@ -217,7 +299,9 @@
       <div id="streamRows"></div>
       <div class="hint">
         <b>Identity</b> = "same as N ago?" &nbsp;·&nbsp; <b>Relational</b> = "which way did it
-        move from N ago?"
+        move from N ago?" &nbsp;·&nbsp; <b>View</b> is where the space is seen from, one of nine
+        viewpoints a trial; its <b>Second order</b> asks how this change of view relates to the
+        change before it. The view stream stops the cube's spin.
       </div>
       </div>
     </details>
@@ -249,6 +333,90 @@
     </details>
 
     <details class="sect">
+      <summary>Nested levels</summary>
+      <div class="sect-body">
+      <div class="setting-group">
+        <label>Nested levels</label>
+        <select id="nestDepthF">
+          <option value="0">Off — plain N-back</option>
+          <option value="1">Depth 1 — one level suspended</option>
+          <option value="2">Depth 2</option>
+          <option value="3">Depth 3</option>
+          <option value="4">Depth 4</option>
+          <option value="5">Depth 5</option>
+          <option value="6">Depth 6</option>
+        </select>
+        <div class="hint">The stream opens and closes <b>levels</b>, and each item is
+          judged against <b>the last item of its own level</b> instead of the one N
+          back. Every item carries a mark: <b>(</b> it starts an inner level, and
+          the level you were on waits; <b>&middot;</b> it continues the level;
+          <b>)</b> the inner level has ended and this item is back on the one
+          above &mdash; so it is compared with an item from before the whole inner
+          episode. An item that opens a level has nothing to compare with and asks
+          nothing. Depth is the most levels that can be waiting at once.</div>
+        <div class="hint">What it asks that N-back does not: holding something
+          <em>pending</em> across an episode you then have to drop. The lures are the
+          item you just left behind and the levels still waiting. Replaces N, and
+          turns off the gate, variable N and the retro-cue while it is on. With
+          <b>meta-relations</b> on it is second order: the jump you just saw is related to
+          the jump that brought the cube to the last item of its level. On a stay that is
+          the jump before; on a return it is the jump that reached the level before it
+          was suspended, so every waiting level holds that jump as well as its item.</div>
+        <div class="hint" id="nestHintF"></div>
+        <label>Branches per level</label>
+        <select id="nestWidthF">
+          <option value="1">One — a line of levels</option>
+          <option value="2">Two — a side branch on every level</option>
+        </select>
+        <div class="hint">A <b>side branch</b> per level: a fourth mark, <b>|</b>, switches to the
+          other branch where you are, and the item is judged against the last item
+          of the branch that was waiting; the branch you left waits in its place.
+          The first switch on a level opens its side branch and asks nothing. Going
+          in suspends the level with both its branches, and coming out returns to
+          the one you were on. Already three live items at depth 1.</div>
+        <label>Frames</label>
+        <select id="nestFramesF">
+          <option value="0">Off — every level reads the same</option>
+          <option value="1">Mirror — each level flips an axis for the levels inside it</option>
+          <option value="turn">Turn — each level turns a quarter, and the order counts</option>
+        </select>
+        <div class="hint">Makes the levels depend on each other. The item that opens a
+          level names an axis — <b>(N·S</b>, <b>(E·W</b> or <b>(A·B</b> — and inside that level
+          a move along it is answered the other way round: north is pressed as south.
+          The block's first item names one too, for the outermost level. Mirrors stack, so inside two levels both axes are flipped, and the same axis
+          flipped twice reads straight again. Closing a level drops its mirror. Nothing
+          on screen shows the frame after the opener, so you hold it. Asked of the
+          move's direction, cube frame.</div>
+        <div class="hint">With <b>meta-relations</b> on, every move is read in the frame of
+          the item it lands on, and a <b>return</b> is related across levels: to the last
+          move of the level just closed, read in that level's frame, while the return
+          itself is read in the frame of the level it comes back to. (Within one level
+          both moves share a frame, and a frame changes no angle between them, so only
+          returns are asked across.) With <b>Moves: from the level</b> the return's move
+          starts at the place its level was left at, so you hold the places and the
+          frames.</div>
+        <div class="hint"><b>Turn</b> is the same with quarter-turns. The opener says what it
+          does — <b>(N→E</b> answers north as east, east as south, south as west, west as
+          north, and leaves A–B alone. The open levels' turns apply oldest first, and
+          unlike mirrors their order matters: N→E then E→A is not E→A then N→E. The
+          block's first item names a turn too. Order starts to count at depth 2, where
+          three turns can be open at once.</div>
+        <label>Second-order moves</label>
+        <select id="nestMoveF">
+          <option value="seen">Seen — the jump from the item shown before</option>
+          <option value="level">From the level — the step from its last item</option>
+        </select>
+        <div class="hint">With meta-relations on. <b>Seen</b> relates the jump you just saw
+          to the jump that brought the cube to the last item of its level. <b>From the
+          level</b> measures each move from that last item instead, and relates it to the
+          step that brought the item there: the same on a stay, but on a return the move
+          starts before the inner episode and was never on screen, so you hold each
+          waiting level's place and build the move from it.</div>
+      </div>
+      </div>
+    </details>
+
+    <details class="sect">
       <summary>Advanced mechanics</summary>
       <div class="sect-body">
       <div class="setting-group">
@@ -261,6 +429,8 @@
       <div class="setting-group">
         <label><input type="checkbox" id="metaOn" style="width:auto"> Meta-relations
           (2nd order)</label>
+        <label class="row"><input type="checkbox" id="singleAxis"> One axis per move —
+          no diagonals, so never "none of those"</label>
         <div class="hint">Report how this move relates to the move you reported N trials
           ago — <b>same</b>, <b>opposite</b>, <b>orthogonal</b>, or <b>none of
           those</b> — instead of which way it went. A move may run on several axes
@@ -268,6 +438,15 @@
           it is neither 0°, 180° nor square, <b>press nothing</b>. That fourth
           answer has no button, which is what keeps it a derivation — you cannot
           reach it by elimination across the deck. Punishing above N=2.</div>
+        <label class="row"><input type="checkbox" id="metaPairsF"> Pairs and their sums —
+          1 with 2, 3 with 4, then the sum 1 + 2 with the sum 3 + 4</label>
+        <div class="hint">Each move is a vector of its own, from the outlined place to the
+          lit one; where the last move ended does not matter. They come in fours from the
+          block's first, always in the same order. After move 2, how 1 relates to 2; after
+          move 4, how 3 relates to 4, and on a second set of keys (Σ) how 1 + 2 relates to
+          3 + 4, added as vectors, so the first sum has to be formed and held through two
+          more moves. Same, opposite, at right angles, or press nothing. Replaces N; needs
+          meta-relations, the cube frame, no nesting and no coordinate axes.</div>
       </div>
       <div class="setting-group">
         <label>Gate closing (compare-only trials)</label>
@@ -346,7 +525,21 @@
           <option value="3">3 × 3 × 3 (27)</option>
           <option value="4">4 × 4 × 4 (64)</option>
         </select>
-      </div>
+        <label class="row"><input type="checkbox" id="openSpaceF"> Open space — the cube can
+          also move one step outside the lattice</label>
+        <div class="hint">The space fills the screen: no lattice, only the three coordinate
+          axes through the middle running off the edges, a tick at every place, and the cube
+          moving through it. One more place on every side (5 × 5 × 5 around a 3-cube); the
+          cube stays within the old cube's places about two trials in three. Depth (under
+          View) sets how strong the perspective is; the cube layout does not apply.</div>
+        <label class="row"><input type="checkbox" id="everyAxisF"> Moves on every axis</label>
+        <div class="hint">On by default. Out in open space the cube is too small to tell a
+          step on an axis from none, so every move changes all three coordinates: the new
+          place differs in x, y and z from the one it left and from the one it is judged
+          against, and every axis has a direction to answer. A match is still the same
+          place. Second order steps one place diagonally, and two diagonals are never at
+          right angles, so it asks same, opposite or neither (press nothing); pairs keep
+          their longer vectors, with no zero in them.</div>
       <div class="setting-group">
         <label><input type="checkbox" id="rotationOn" style="width:auto"> Rotate cube</label>
       </div>
@@ -447,8 +640,35 @@
   </details>
 
   <details class="sect">
-    <summary>Display</summary>
+    <summary>View</summary>
     <div class="sect-body">
+    <div class="setting-group">
+      <label>Depth</label>
+      <select id="depthView">
+        <option value="flat">Flat — far edges as long as near ones</option>
+        <option value="perspective">Perspective — far edges shorter</option>
+        <option value="strong">Strong perspective — far edges much shorter</option>
+      </select>
+      <div class="hint">How the cube is drawn. With perspective the back of the cube is
+        smaller than the front, so which layer a cell is in reads off its size as well
+        as its place.</div>
+    </div>
+    <div class="setting-group">
+      <label>Cube layout</label>
+      <select id="cubeLayout">
+        <option value="dense">Dense — true cube</option>
+        <option value="spaced">Spaced — gaps between cells</option>
+      </select>
+      <div class="hint" id="layoutHint"></div>
+    </div>
+    <div class="setting-group">
+      <label>Cube size: <span id="cubeSizeVal">100</span>%</label>
+      <input type="range" id="cubeSize" min="60" max="400" step="5" value="100" />
+      <div class="hint">Spaced layout scales its spread to match, so a bigger cube means
+        bigger gaps rather than just bigger cells. Nothing clamps this: past the width of
+        the screen the lattice simply runs off the edges, and the size you ask for is the
+        size you get.</div>
+    </div>
     <div class="setting-group">
       <label>Slot visibility</label>
       <select id="cellVis">
@@ -491,30 +711,72 @@
       <div class="hint" id="slotReadoutHint"></div>
     </div>
     <div class="setting-group">
-      <label>Letter voice</label>
-      <select id="letterVoice">
-        <option value="slt">Female</option>
-        <option value="rms">Male</option>
-        <option value="awb">Male, Scottish</option>
-        <option value="kal">Synthetic</option>
-        <option value="mix">Mixed — a different speaker each trial</option>
-      </select>
-      <div class="hint" id="letterVoiceHint"></div>
+      <label><input type="checkbox" id="componentLines" style="width:auto"> Component lines
+        (open space)</label>
+      <div class="hint">Grey lines from the middle to the lit cube, one axis at a time:
+        along east–west, then along A–B, then up or down — the position taken apart into
+        its three components, the way a vector is drawn. Open space only; the cube's
+        lattice already shows where a place is. <b>An assist, and recorded as one</b>,
+        like the readout.</div>
     </div>
     <div class="setting-group">
-      <label>Timbre voices</label>
-      <select id="voiceSet">
-        <option value="waves">Waveforms — sine, triangle, square, saw</option>
-        <option value="reeds">Instruments — flute, clarinet, horn, bell</option>
-        <option value="vowels">Vowels — oo, ah, eh, ee</option>
+      <label>Axis gizmo</label>
+      <select id="gizmoMode">
+        <option value="full">Arrows + letters</option>
+        <option value="letters">Letters only</option>
+        <option value="plain">Letters at the ends — no arrows, no boxes</option>
+        <option value="off">Off (hard mode)</option>
       </select>
-      <div class="hint" id="voiceSetHint"></div>
+      <div class="hint">In open space the axes are already drawn, so their letters always
+        sit plainly at the ends there, whatever is chosen here (except Off).</div>
+    </div>
+    </div>
+  </details>
+
+  <details class="sect">
+    <summary>While playing</summary>
+    <div class="sect-body">
+    <div class="setting-group">
+      <label>Controls under the cube</label>
+      <select id="controlsMode">
+        <option value="full">Full — Start, Stop and the Pad switch under the keys</option>
+        <option value="compact">Compact — one small start / stop button beside the keys</option>
+        <option value="none">Keyboard only — no answer keys, no buttons</option>
+      </select>
+      <div class="hint"><b>Compact</b> gives the cube the row the buttons took: one button
+        beside the answer keys starts a block, and stops it while one runs; the keys
+        layout is the next setting. <b>Keyboard only</b> hides everything under the
+        cube: answer with your keys, start with Enter and stop with Esc (or whatever you
+        have bound them to under Keys). On a touch screen that leaves nothing to tap, so
+        turn it back here.</div>
     </div>
     <div class="setting-group">
-      <label>Daily goal (minutes, 0 = off)</label>
-      <input type="number" id="dailyGoal" value="20" min="0" max="240" step="5" />
-      <div class="hint">Counts time inside blocks only, and ticks live while you play.
-        Turns green once you hit it.</div>
+      <label>Answer keys</label>
+      <select id="keyLayout">
+        <option value="auto">Auto — pad on a phone or touch screen, row elsewhere</option>
+        <option value="pad">Pad — directions where they point</option>
+        <option value="row">Row — one line of keys</option>
+      </select>
+      <div class="hint">How the direction keys are laid out. The <b>pad</b> puts
+        north, south, east and west where they point, with the corners between them
+        pressing two at once and above/below as a pair beside it; the <b>row</b> is
+        the single line a keyboard player sees. Scoring is the same either way: a
+        corner is two taps in one. The <b>Pad</b> switch beside Start block flips
+        between the two between blocks; choose Auto here to hand the decision back
+        to the device. Kept for this device only.</div>
+    </div>
+    <div class="setting-group">
+      <label><input type="checkbox" id="hideHud" style="width:auto"> Hide the stats in
+        the corner</label>
+      <div class="hint">Nothing in the top right: no mode, load, depth, trial count, score,
+        time or speed bar. All of it is still kept, and the report at the end of a
+        block shows it.</div>
+    </div>
+    <div class="setting-group">
+      <label><input type="checkbox" id="hideAccuracy" style="width:auto"> Hide the block
+        score while playing</label>
+      <div class="hint">No running percentage in the corner. The score is still kept and
+        still moves you up or down; you see it in the report when the block ends.</div>
     </div>
     <div class="setting-group">
       <label>Auto-advance to the next block</label>
@@ -535,13 +797,39 @@
     <div class="setting-group">
       <label><input type="checkbox" id="moveTraceOn" style="width:auto"> Draw the
         current direction after a wrong meta-relation</label>
-      <div class="hint">Quaternary asks how this move relates to the move you reported
+      <div class="hint">Second-order asks how this move relates to the move you reported
         last time, so a single wrong answer takes your anchor with it and everything
         after it is a guess. On an error an arrow is drawn through the cube along the
         direction the sequence just travelled — the one the next trial is measured
         against — and stays up through that trial. Off restores the old behaviour:
         you are told you were wrong and nothing else. Never shown under
         <b>None (test conditions)</b>.</div>
+    </div>
+    </div>
+  </details>
+
+  <details class="sect">
+    <summary>Sound and buzz</summary>
+    <div class="sect-body">
+    <div class="setting-group">
+      <label>Letter voice</label>
+      <select id="letterVoice">
+        <option value="slt">Female</option>
+        <option value="rms">Male</option>
+        <option value="awb">Male, Scottish</option>
+        <option value="kal">Synthetic</option>
+        <option value="mix">Mixed — a different speaker each trial</option>
+      </select>
+      <div class="hint" id="letterVoiceHint"></div>
+    </div>
+    <div class="setting-group">
+      <label>Timbre voices</label>
+      <select id="voiceSet">
+        <option value="waves">Waveforms — sine, triangle, square, saw</option>
+        <option value="reeds">Instruments — flute, clarinet, horn, bell</option>
+        <option value="vowels">Vowels — oo, ah, eh, ee</option>
+      </select>
+      <div class="hint" id="voiceSetHint"></div>
     </div>
     <div class="setting-group">
       <label><input type="checkbox" id="buzzer" style="width:auto"> Buzz on wrong
@@ -558,45 +846,24 @@
         <b>wrong press</b>, three for a <b>miss</b>. Works with the sound off, and does
         nothing on a device with no vibrator — which is why it ships on.</div>
     </div>
-    <div class="setting-group">
-      <label>Axis gizmo</label>
-      <select id="gizmoMode">
-        <option value="full">Arrows + letters</option>
-        <option value="letters">Letters only</option>
-        <option value="off">Off (hard mode)</option>
-      </select>
     </div>
+  </details>
 
+  <details class="sect">
+    <summary>Daily goal</summary>
+    <div class="sect-body">
     <div class="setting-group">
-      <label>Cube layout</label>
-      <select id="cubeLayout">
-        <option value="dense">Dense — true cube</option>
-        <option value="spaced">Spaced — gaps between cells</option>
-      </select>
-      <div class="hint" id="layoutHint"></div>
+      <label>Daily goal (minutes, 0 = off)</label>
+      <input type="number" id="dailyGoal" value="20" min="0" max="240" step="5" />
+      <div class="hint">Counts time inside blocks only, and ticks live while you play.
+        Turns green once you hit it.</div>
     </div>
     <div class="setting-group">
-      <label>Cube size: <span id="cubeSizeVal">100</span>%</label>
-      <input type="range" id="cubeSize" min="60" max="400" step="5" value="100" />
-      <div class="hint">Spaced layout scales its spread to match, so a bigger cube means
-        bigger gaps rather than just bigger cells. Nothing clamps this: past the width of
-        the screen the lattice simply runs off the edges, and the size you ask for is the
-        size you get.</div>
-    </div>
-    <div class="setting-group">
-      <label>Answer keys</label>
-      <select id="keyLayout">
-        <option value="auto">Auto — pad on a phone or touch screen, row elsewhere</option>
-        <option value="pad">Pad — directions where they point</option>
-        <option value="row">Row — one line of keys</option>
-      </select>
-      <div class="hint">How the direction keys are laid out. The <b>pad</b> puts
-        north, south, east and west where they point, with the corners between them
-        pressing two at once and above/below as a pair beside it; the <b>row</b> is
-        the single line a keyboard player sees. Scoring is the same either way: a
-        corner is two taps in one. The <b>Pad</b> switch beside Start block flips
-        between the two between blocks; choose Auto here to hand the decision back
-        to the device. Kept for this device only.</div>
+      <label><input type="checkbox" id="hideTimer" style="width:auto"> Hide the time
+        until the goal is met</label>
+      <div class="hint">No minutes anywhere — in the corner or under Data — until today's
+        goal is reached; then it shows, green, as usual. Nothing to watch, so you train
+        rather than wait. Has no effect while the goal is 0.</div>
     </div>
     </div>
   </details>
@@ -713,13 +980,11 @@
 </aside>
 
 <div class="hud">
-  <div class="mode-name" id="hudMode">—</div>
-  <div class="row"><b id="hudRC">RC 3</b><span id="hudRCName">ternary</span></div>
-  <div class="row"><span>N</span><b id="hudN">1</b><span>·</span><span id="hudSpinLabel">still</span><span>·</span><span>trial</span><b id="hudTrial">0/20</b></div>
-  <div class="row"><span>block</span><b id="hudAcc">—</b></div>
+  <div class="row hud-top"><span class="mode-name" id="hudMode">—</span><span class="load">Load <b id="hudLoad">0</b></span></div>
+  <div class="row"><b id="hudRC">first-order</b><span>·</span><span id="hudNLabel">N</span><b id="hudN">1</b><span class="spin" id="hudSpinWrap">·<span id="hudSpinLabel">still</span></span><span>·</span><b id="hudTrial">0/20</b></div>
+  <div class="row desc" id="hudRCName">direction of the move</div>
+  <div class="row"><span class="acc" id="hudAccWrap">block <b id="hudAcc">—</b> ·</span><span>today</span><b id="hudToday">0m</b><span id="hudGoal"></span></div>
   <div class="row" id="hudPriority" style="display:none"></div>
-  <div class="row"><span>today</span><b id="hudToday">0m</b><span id="hudGoal"></span></div>
-  <div class="load">Load <b id="hudLoad">0</b></div>
   <div class="speed-wrap" id="speedWrap">
     <div class="speed-labels"><span id="speedNow">5.00s</span><span id="speedGoal">→ 3.00s</span></div>
     <div class="progress-track"><span class="progress-fill" id="hudProgress"></span></div>
@@ -749,6 +1014,8 @@
       <button id="padToggle" class="pad-toggle" type="button" aria-pressed="false"
               title="Answer keys: the compass pad, or one row">Pad<span class="sw" aria-hidden="true"></span></button>
     </div>
+    <button id="miniRun" class="mini-run" type="button" aria-label="Start or stop the block"
+            title="Start / stop"><span class="go" aria-hidden="true">▶</span><span class="halt" aria-hidden="true">■</span></button>
   </div>
 </main>
 
@@ -787,6 +1054,7 @@
 <script src="js/block.js"></script>
 <script src="js/hud.js"></script>
 <script src="js/settings-ui.js"></script>
+<script src="js/settings-tidy.js"></script>
 <script src="js/wiring.js"></script>
 <script src="js/boot.js"></script>
 </body>

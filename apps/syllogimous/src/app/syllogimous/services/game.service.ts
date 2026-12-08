@@ -24,11 +24,11 @@ import { ANCHORS, anchorCoordMap } from "../utils/anchor.utils";
 import { scrambleByFactor, scrambleLeading } from "../utils/premise-order.utils";
 import { Finding, findings, sessionWeights } from "../utils/insight.utils";
 import { NUMBER_WORDS } from "../constants/question.constants";
-import { EnumScreens, EnumTiers, ORDERED_QUESTION_TYPES, ORDERED_TIERS, TIER_SCORE_ADJUSTMENTS, TIER_SCORE_RANGES, TIERS_MATRIX } from "../constants/game.constants";
+import { EXPERIMENTAL_ONLY, EnumScreens, EnumTiers, ORDERED_QUESTION_TYPES, ORDERED_TIERS, TIER_SCORE_ADJUSTMENTS, TIER_SCORE_RANGES, TIERS_MATRIX } from "../constants/game.constants";
 import { dialsFor, ladderFor } from "../utils/progression.utils";
 import { composeDelayLine, DELAY_TYPES, DEFAULT_DELAY, DEFAULT_DELAY_ROUNDS } from "../generators/delay-line";
-import { LS_DONT_SHOW, LS_GAME_MODE, LS_SCORE, LS_SERIES_BONUS, LS_SKIP_TUTORIALS, LS_STREAM, LS_STREAM_ANALOGY, LS_STREAM_LENGTH, LS_STREAM_TYPE, LS_STREAM_WINDOW, LS_SYMBOL_RELATIONS, LS_DELAY, LS_DELAY_TYPE, LS_DELAY_DEPTH, LS_DELAY_ROUNDS, LS_RANDOM_LABELS, LS_TIMER, LS_ZEN } from "../constants/local-storage.constants";
-import { explanationsOn, reviewSteps, setExplanationsOn } from "../utils/review.utils";
+import { LS_DONT_SHOW, LS_GAME_MODE, LS_SCORE, LS_SERIES_BONUS, LS_SKIP_TUTORIALS, LS_STREAM, LS_STREAM_ANALOGY, LS_STREAM_LENGTH, LS_STREAM_TYPE, LS_STREAM_WINDOW, LS_SYMBOL_RELATIONS, LS_DELAY, LS_DELAY_TYPE, LS_WORLD, LS_WORLD_PREMISES, LS_WORLD_EASY, LS_DELAY_DEPTH, LS_DELAY_ROUNDS, LS_RANDOM_LABELS, LS_TIMER, LS_ZEN } from "../constants/local-storage.constants";
+import { explanationsOn, missedReview, reviewSteps, setExplanationsOn } from "../utils/review.utils";
 // Aliased: the service exposes members of the same names, and a call that
 // could be read as either is worth one line of renaming to avoid.
 import {
@@ -89,6 +89,9 @@ import { createCrossAnalogy } from "../generators/cross-analogy";
 import { createRcc8 } from "../generators/rcc8";
 import { createConcaveRegions } from "../generators/concave-regions";
 import { createWorldlines } from "../generators/worldlines";
+import { createComposedWorld } from "../generators/composed-world";
+import { WORLD_PINNED } from "../utils/trainer.utils";
+import { itemCapSeconds } from "../utils/session.utils";
 import { createAnchorSpace, createAnchorSpaceV2 } from "../generators/anchor";
 import { createArrangement } from "../generators/arrangement";
 import { createBinary } from "../generators/binary";
@@ -567,6 +570,7 @@ export class GameService implements GeneratorContext {
             [EnumQuestionType.Rcc8]: () => createRcc8(this, numOfPremises),
             [EnumQuestionType.ConcaveRegions]: () => createConcaveRegions(this, numOfPremises),
             [EnumQuestionType.Worldlines]: () => createWorldlines(this, numOfPremises),
+            [EnumQuestionType.ComposedWorld]: () => createComposedWorld(this, numOfPremises),
             [EnumQuestionType.Binary]: () => createBinary(this, numOfPremises),
             [EnumQuestionType.Deictic]: () => createDeictic(this, numOfPremises),
             [EnumQuestionType.MutualMoves]: () => createMutualMoves(this, numOfPremises),
@@ -755,7 +759,14 @@ export class GameService implements GeneratorContext {
          * item, so mixing it into the ordinary draw would mean the same mode
          * arriving as two different tasks.
          */
+        /* Opened as the hub's Composed World trainer: nothing else, whatever else is switched on. */
+        if (this.worldPinned) return this.asMinimal(createComposedWorld(this, this.worldPremises, this.worldEasy));
+
         if (this.delayOn) return this.asMinimal(this.createDelayLine());
+
+        /* Composed World is played this way only: a staged item of five to
+           seven conclusions on one card is not an item to draw among others. */
+        if (this.worldOn) return this.asMinimal(createComposedWorld(this, this.worldPremises, this.worldEasy));
 
         if (this.streamOn) {
             return this.asMinimal(
@@ -786,7 +797,7 @@ export class GameService implements GeneratorContext {
             const groupChoices: Array<() => Question> = isUndefinedGroup ? choices : [];
             for (const [qt, qs] of grouped) {
                 const shouldIncludeQuestion = (basic == undefined) ? true : qs.basic === basic;
-                if (qs.enabled && shouldIncludeQuestion) {
+                if (qs.enabled && shouldIncludeQuestion && !EXPERIMENTAL_ONLY.has(qt)) {
                     const make = this.getCreateFn(qt, qs.clampNumOfPremises(numOfPremises || qs.getNumOfPremises()));
                     for (let i = 0; i < this.copiesFor(qt); i++) groupChoices.push(make);
                 }
@@ -1213,6 +1224,7 @@ export class GameService implements GeneratorContext {
                     // Logged so the bits-to-levels coefficient can be fitted
                     // rather than guessed; nothing reads it for difficulty yet.
                     widthDelta: this.question.widthDelta,
+                    carousel: this.question.gameModeOnAnswer !== "0",
                     // Order-dependent load, on the same standing as width: how
                     // many groups the heaviest premise welded, how many of them
                     // were structures already held, and how many part-built
@@ -1351,7 +1363,9 @@ export class GameService implements GeneratorContext {
 
         this.progressAndPerformanceService.setDailyProgress(
             today,
-            this.question.answeredAt - this.question.createdAt
+            this.question.answeredAt - this.question.createdAt,
+            // The same cap the day's summary counts by, so the two agree.
+            itemCapSeconds(this.question)
         );
 
         // Compare either side of the write rather than testing ">= 100", which
@@ -1394,6 +1408,18 @@ export class GameService implements GeneratorContext {
      * broke the rhythm of a timed drill for no information gain, since the
      * verdict is one word.
      */
+    /**
+     * The next hint on the claim on screen, and a note of it against that
+     * claim, so the history knows which answers were helped.
+     */
+    showHint() {
+        const q = this.question;
+        if (!q || q.hintsShown >= (q.hints?.length ?? 0)) return;
+        q.hintsShown++;
+        q.hintsUsed = q.hintsUsed ?? [];
+        q.hintsUsed[q.seriesAt] = q.hintsShown;
+    }
+
     /**
      * Seconds handed back for answering a claim of a series.
      *
@@ -1602,6 +1628,51 @@ export class GameService implements GeneratorContext {
     }
 
     /* ---- continuous stream ---- */
+
+    /* ---------------- composed world ---------------- */
+
+    /** This page was opened as the hub's Composed World trainer (see trainer.utils). */
+    get worldPinned(): boolean { return WORLD_PINNED; }
+
+    get worldOn(): boolean {
+        if (this.worldPinned) return true;
+        try { return localStorage.getItem(LS_WORLD) === "1"; } catch { return false; }
+    }
+
+    setWorldOn(on: boolean) {
+        if (this.worldPinned) return;      // the trainer's own page; the player's setting stays as it was
+        try {
+            if (on) localStorage.setItem(LS_WORLD, "1");
+            else localStorage.removeItem(LS_WORLD);
+        } catch { /* private mode; the default stands */ }
+    }
+
+    /** The player's choice of size, four to eight; no ladder decides it. */
+    get worldPremises(): number {
+        const { minNumOfPremises: lo, maxNumOfPremises: hi } = QUESTION_TYPE_SETTING_PARAMS[EnumQuestionType.ComposedWorld];
+        try {
+            const n = Number(localStorage.getItem(LS_WORLD_PREMISES));
+            if (n >= lo && n <= hi) return Math.floor(n);
+        } catch { /* private mode */ }
+        return lo;
+    }
+
+    setWorldPremises(n: number) {
+        const { minNumOfPremises: lo, maxNumOfPremises: hi } = QUESTION_TYPE_SETTING_PARAMS[EnumQuestionType.ComposedWorld];
+        try { localStorage.setItem(LS_WORLD_PREMISES, String(Math.min(hi, Math.max(lo, Math.floor(Number(n) || lo))))); } catch { /* private mode */ }
+    }
+
+    /** Easy: the knights and knaves as ever, then one small world shown whole, true or false only. */
+    get worldEasy(): boolean {
+        try { return localStorage.getItem(LS_WORLD_EASY) === "1"; } catch { return false; }
+    }
+
+    setWorldEasy(on: boolean) {
+        try {
+            if (on) localStorage.setItem(LS_WORLD_EASY, "1");
+            else localStorage.removeItem(LS_WORLD_EASY);
+        } catch { /* private mode; the default stands */ }
+    }
 
     /* ---------------- delay line ---------------- */
 
@@ -1852,8 +1923,12 @@ export class GameService implements GeneratorContext {
          * of moving on — unless the player has said not to, on Display & timer,
          * in which case a wrong answer flows on like every other.
          */
-        const derivation = reviewSteps(kind, this.question.explanation,
-            this.explanationsShown && !this.zenMode);
+        const shown = this.explanationsShown && !this.zenMode;
+        /* A series whose claims explain themselves stops for every one missed, not only the last. */
+        const own = missedReview(this.question, kind === "timeout");
+        const derivation = own
+            ? reviewSteps(own.steps.length ? "wrong" : "correct", own.steps, shown)
+            : reviewSteps(kind, this.question.explanation, shown);
 
         // Long enough to register, short enough not to feel like a screen.
         /*
@@ -1865,8 +1940,8 @@ export class GameService implements GeneratorContext {
          * wrong is a confident answer to a question nobody asked, so it says
          * which one it is answering.
          */
-        this.reviewNote = this.question.series.length > 1
-            ? "This explains the first conclusion of the item."
+        this.reviewNote = own ? own.note
+            : this.question.series.length > 1 ? "This explains the first conclusion of the item."
             : "";
 
         setTimeout(() => {

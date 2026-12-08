@@ -181,6 +181,10 @@ export const LS_STREAM_ANALOGY = "SYL_STREAM_ANALOGY";
  * structure intact while another is built on top of it.
  */
 export const LS_DELAY = "SYL_DELAY";
+/** Composed World in place of the draw, and at how many premises. */
+export const LS_WORLD = "SYL_WORLD";
+export const LS_WORLD_PREMISES = "SYL_WORLD_PREMISES";
+export const LS_WORLD_EASY = "SYL_WORLD_EASY";
 export const LS_DELAY_TYPE = "SYL_DELAY_TYPE";
 /** How many screens back each conclusion reaches. */
 export const LS_DELAY_DEPTH = "SYL_DELAY_DEPTH";
@@ -195,3 +199,5 @@ export const LS_DELAY_ROUNDS = "SYL_DELAY_ROUNDS";
  * variability then making every item arbitrary is only a new constant.
  */
 export const LS_RANDOM_LABELS = "SYL_RANDOM_LABELS";
+/** Listen's own settings: which modes, how many premises, how long to think. */
+export const LS_LISTEN = "SYL_LISTEN";

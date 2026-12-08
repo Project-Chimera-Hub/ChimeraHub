@@ -290,7 +290,7 @@ const LS_THEME_VARS = "syllogimous-theme-vars";
  * the frame's edge read as two applications. A theme somebody saved is theirs
  * and is kept, whatever it is; Moonlit is still a preset.
  */
-const DEFAULT_PRESET = "Chimera Hub (default)";
+export const DEFAULT_PRESET = "Chimera Hub (default)";
 
 @Injectable({ providedIn: "root" })
 export class ThemeService {
@@ -474,8 +474,10 @@ export class ThemeService {
     load() {
         try {
             const raw = localStorage.getItem(LS_THEME);
-            // Merge onto the default so themes saved before a new knob existed
-            // still pick up a sane value for it.
+            // Merge onto Moonlit so themes saved before a new knob existed
+            // still pick up a sane value for it. Moonlit, not the default:
+            // it is what every saved theme was edited from until Mindbuild
+            // became the default, and a missing key should not repaint it.
             if (raw) this.theme = { ...MOONLIT, ...JSON.parse(raw) };
         } catch { this.theme = { ...THEME_PRESETS[DEFAULT_PRESET] }; }
     }
